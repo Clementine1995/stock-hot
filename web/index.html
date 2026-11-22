@@ -163,6 +163,20 @@
   .abn-dev .d-unit { font-size: 11px; font-weight: 400; color: var(--muted); }
   .abn-trigger { font-size: 11px; color: var(--muted); margin-top: 3px; }
   .abn-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+
+  /* 严重异动监控期（同花顺，含起止日期） */
+  .mon-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed #f0ede6; }
+  .mon-item:last-child { border-bottom: none; }
+  .mon-left { flex: 1; min-width: 0; }
+  .mon-name { font-size: 13px; font-weight: 600; }
+  .mon-code { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .mon-range { font-size: 11px; color: #4d5967; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .mon-right { flex-shrink: 0; text-align: right; }
+  .mon-days { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .mon-days.left { color: var(--up); }
+  .mon-days.done { color: var(--muted); font-weight: 600; }
+  .mon-label { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .mon-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
   .chart-tip { position: fixed; z-index: 100; pointer-events: none; background: #23272e; color: #fff;
     font-size: 12px; line-height: 1.5; padding: 7px 11px; border-radius: 7px;
     box-shadow: 0 6px 18px rgba(0,0,0,.25); display: none; white-space: nowrap; }
@@ -802,6 +816,51 @@ function renderAbnormal() {
   return '<div class="mood-card">' + head + body + '</div>';
 }
 
+function daysLeft(endStr) {
+  if (!endStr) return null;
+  const end = new Date(endStr.replace(/-/g, '/') + ' 00:00:00');
+  const now = new Date();
+  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((end - t0) / 86400000);
+}
+
+function renderMonitor() {
+  const M = DATA.monitor;
+  if (!M) return '';
+  const items = M.items || [];
+  const head = '<h2>严重异动监控期' +
+    '<span class="sub">同花顺 · 已触发' + (items.length ? ' · ' + items.length + ' 只' : '') + '</span>' +
+    '</h2>';
+  if (!items.length) {
+    return '<div class="mood-card">' + head +
+      '<div class="mon-empty">当前无严重异动监控中的个股</div></div>';
+  }
+  let body = '';
+  items.forEach(function (m) {
+    const left = daysLeft(m.end_date);
+    let daysHtml, daysCls;
+    if (left === null) {
+      daysHtml = '—'; daysCls = 'done';
+    } else if (left >= 0) {
+      daysHtml = left + ' 天'; daysCls = 'left';
+    } else {
+      daysHtml = '已结束'; daysCls = 'done';
+    }
+    const range = (m.start_date || '—') + ' → ' + (m.end_date || '至今');
+    body += '<div class="mon-item">' +
+      '<div class="mon-left">' +
+        '<div class="mon-name">' + (m.name || '') + '<span class="mon-code">' + (m.code || '') + '</span></div>' +
+        '<div class="mon-range">监控期 ' + range + '</div>' +
+      '</div>' +
+      '<div class="mon-right">' +
+        '<div class="mon-days ' + daysCls + '">' + daysHtml + '</div>' +
+        '<div class="mon-label">' + (m.monitor_label || '') + '</div>' +
+      '</div>' +
+      '</div>';
+  });
+  return '<div class="mood-card">' + head + body + '</div>';
+}
+
 function renderMood() {
   const sec = document.getElementById('tab-mood');
   const cur = DATA.latest;
@@ -832,6 +891,7 @@ function renderMood() {
     '</div>' +
     renderLadder() +
     renderAbnormal() +
+    renderMonitor() +
     '<div class="mood-card">' +
       '<h2>近 ' + hasHist + ' 日温度曲线</h2>' +
       '<div class="mood-legend">' +

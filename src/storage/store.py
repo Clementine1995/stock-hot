@@ -147,3 +147,31 @@ def load_all_abnormals() -> list[dict]:
         abnormals.append(json.loads(path.read_text(encoding="utf-8")))
     abnormals.sort(key=lambda s: s["date"])
     return abnormals
+
+
+def monitor_path(date: str) -> Path:
+    """返回某刷新日严重异动监控快照文件路径。"""
+    return DATA_DIR / f"monitor-{date}.json"
+
+
+def save_monitor(date: str, monitor_data: dict) -> Path:
+    """把严重异动监控（同花顺，含监控起止日期）落成 JSON 快照，返回文件路径。"""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    snapshot = dict(monitor_data)
+    snapshot["date"] = date
+    snapshot["collected_at"] = datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds")
+    path = monitor_path(date)
+    path.write_text(
+        json.dumps(snapshot, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return path
+
+
+def load_all_monitors() -> list[dict]:
+    """读取 data/ 下全部严重异动监控快照，按日期升序返回。"""
+    monitors = []
+    for path in sorted(DATA_DIR.glob("monitor-*.json")):
+        monitors.append(json.loads(path.read_text(encoding="utf-8")))
+    monitors.sort(key=lambda s: s["date"])
+    return monitors

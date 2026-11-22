@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from src.collectors.kaipanla import KaipanlaCollector
+from src.collectors.ths import ThsCollector, load_ths_api_key
 from src.indicators.frequency import count_strong_rank_days
 from src.indicators.mood import mood_temperature
 from src.indicators.stocks import collect_strong_stocks, pick_generals, pick_leaders
@@ -29,10 +30,12 @@ from src.render.wheel import build_panel_data
 from src.storage.store import (
     load_all_abnormals,
     load_all_ladders,
+    load_all_monitors,
     load_all_snapshots,
     load_all_stocks,
     save_abnormal,
     save_ladder,
+    save_monitor,
     save_snapshot,
     save_stocks,
 )
@@ -105,6 +108,9 @@ def build_web_data() -> dict:
     abnormals = load_all_abnormals()
     latest_abnormal = abnormals[-1] if abnormals else None
 
+    monitors = load_all_monitors()
+    latest_monitor = monitors[-1] if monitors else None
+
     return {
         "days": days,
         "series": series,
@@ -114,6 +120,7 @@ def build_web_data() -> dict:
         "latest": latest,
         "ladder": latest_ladder,
         "abnormal": latest_abnormal,
+        "monitor": latest_monitor,
         "stock_pool": build_stock_pool(),
         "plate_frequency": count_strong_rank_days(snapshots, window=10, top_n=15),
     }
@@ -326,10 +333,22 @@ class Handler(BaseHTTPRequestHandler):
                 n_abnormal = len(abnormal.get("abnormal") or [])
             except Exception as exc:  # noqa: BLE001 —— 异动接口异常不阻断板块/情绪刷新
                 print(f"[abnormal] 采集失败（不影响刷新）: {exc}")
+            # 严重异动监控期（同花顺，需 API Key）：无 key 跳过，失败不阻塞
+            n_monitor = 0
+            try:
+                ths_key = load_ths_api_key()
+                if ths_key:
+                    monitor = ThsCollector(ths_key).fetch_abnormal_monitor("current")
+                    save_monitor(ds, monitor)
+                    n_monitor = len(monitor.get("items") or [])
+                else:
+                    print("[monitor] 未配置同花顺 API key（config.local.json ths.api_key），跳过")
+            except Exception as exc:  # noqa: BLE001 —— 同花顺接口异常不阻断板块/情绪刷新
+                print(f"[monitor] 采集失败（不影响刷新）: {exc}")
             self._send_json({
                 "ok": True, "date": ds,
                 "n_plates": len(plates), "n_stocks": len(stocks),
-                "n_ladder": n_ladder, "n_abnormal": n_abnormal,
+                "n_ladder": n_ladder, "n_abnormal": n_abnormal, "n_monitor": n_monitor,
             })
         except Exception as exc:  # noqa: BLE001 —— 采集异常需如实返回前端
             self._send_json({"ok": False, "error": str(exc)}, 500)

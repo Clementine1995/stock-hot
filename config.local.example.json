@@ -8,5 +8,8 @@
   "temperature": 0.4,
   "max_tokens": 600,
   "window_days": 5,
-  "top_plates": 5
+  "top_plates": 5,
+  "ths": {
+    "api_key": ""
+  }
 }
