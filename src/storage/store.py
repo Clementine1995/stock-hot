@@ -15,6 +15,38 @@ _SHANGHAI_TZ = timezone(timedelta(hours=8))
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 
+# 各类快照在磁盘上最多保留的交易日数（超出自动清理；data/ 为可再生派生数据）
+_MAX_SNAPSHOT_DAYS = 15
+
+# 按交易日命名的快照文件前缀，统一参与裁剪
+_SNAPSHOT_PREFIXES = (
+    "snapshot-",   # 板块强度排名 + 市场情绪
+    "stocks-",     # 板块成分股
+    "ladder-",     # 连板梯队
+    "abnormal-",   # 严重异动（偏离值预警）
+    "monitor-",    # 严重异动监控期（同花顺）
+    "son-",        # 强题材细分
+    "limit-performance-",  # 涨停表现（涨停/跌停/封板率）
+    "vane-",       # 风向标（近期强势个股）
+)
+
+
+def prune_snapshots(keep: int = _MAX_SNAPSHOT_DAYS) -> int:
+    """删除 data/ 下超过最近 keep 个交易日的旧快照，返回删除的文件总数。
+
+    覆盖六类按交易日命名的快照（见 _SNAPSHOT_PREFIXES）。文件名按日期字典序
+    升序，保留最近 keep 个、删除更早的。data/ 为可再生派生数据（backfill / 刷新
+    可重拉），删除低风险。
+    """
+    removed = 0
+    for prefix in _SNAPSHOT_PREFIXES:
+        files = sorted(DATA_DIR.glob(f"{prefix}*.json"))
+        if len(files) > keep:
+            for path in files[:-keep]:
+                path.unlink()
+                removed += 1
+    return removed
+
 
 def snapshot_path(date: str) -> Path:
     """返回某交易日快照文件路径。"""
@@ -175,3 +207,96 @@ def load_all_monitors() -> list[dict]:
         monitors.append(json.loads(path.read_text(encoding="utf-8")))
     monitors.sort(key=lambda s: s["date"])
     return monitors
+
+
+def son_path(date: str) -> Path:
+    """返回某交易日强题材细分快照文件路径。"""
+    return DATA_DIR / f"son-{date}.json"
+
+
+def save_son_plates(date: str, son_data: dict) -> Path:
+    """把某交易日的强题材细分落成 JSON 快照，返回文件路径。
+
+    son_data 为 {"plates": [{code,name,strength,sons:[{code,name,strength},...]}, ...]}。
+    """
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    snapshot = dict(son_data)
+    snapshot["date"] = date
+    snapshot["collected_at"] = datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds")
+    path = son_path(date)
+    path.write_text(
+        json.dumps(snapshot, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return path
+
+
+def load_all_son_plates() -> list[dict]:
+    """读取 data/ 下全部强题材细分快照，按日期升序返回。"""
+    sons = []
+    for path in sorted(DATA_DIR.glob("son-*.json")):
+        sons.append(json.loads(path.read_text(encoding="utf-8")))
+    sons.sort(key=lambda s: s["date"])
+    return sons
+
+
+def limit_performance_path(date: str) -> Path:
+    """返回某交易日涨停表现快照文件路径。"""
+    return DATA_DIR / f"limit-performance-{date}.json"
+
+
+def save_limit_performance(date: str, performance: dict) -> Path:
+    """把某交易日的涨停表现落成 JSON 快照，返回文件路径。
+
+    performance 为 {"today": {...}, "yesterday": {...}}，各含 limit_up/limit_down/seal_rate。
+    """
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    snapshot = dict(performance)
+    snapshot["date"] = date
+    snapshot["collected_at"] = datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds")
+    path = limit_performance_path(date)
+    path.write_text(
+        json.dumps(snapshot, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return path
+
+
+def load_all_limit_performances() -> list[dict]:
+    """读取 data/ 下全部涨停表现快照，按日期升序返回。"""
+    performances = []
+    for path in sorted(DATA_DIR.glob("limit-performance-*.json")):
+        performances.append(json.loads(path.read_text(encoding="utf-8")))
+    performances.sort(key=lambda s: s["date"])
+    return performances
+
+
+def vane_path(date: str) -> Path:
+    """返回某交易日风向标快照文件路径。"""
+    return DATA_DIR / f"vane-{date}.json"
+
+
+def save_vane(date: str, vane_data: dict) -> Path:
+    """把某交易日的风向标（近期强势个股）落成 JSON 快照，返回文件路径。
+
+    vane_data 为 {"limit_up","limit_down","stocks":[{code,name,change_pct,board,plate,tags},...]}。
+    """
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    snapshot = dict(vane_data)
+    snapshot["date"] = date
+    snapshot["collected_at"] = datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds")
+    path = vane_path(date)
+    path.write_text(
+        json.dumps(snapshot, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return path
+
+
+def load_all_vanes() -> list[dict]:
+    """读取 data/ 下全部风向标快照，按日期升序返回。"""
+    vanes = []
+    for path in sorted(DATA_DIR.glob("vane-*.json")):
+        vanes.append(json.loads(path.read_text(encoding="utf-8")))
+    vanes.sort(key=lambda s: s["date"])
+    return vanes

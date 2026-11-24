@@ -118,3 +118,28 @@ def collect_strong_stocks(collector, date: str, plates=None) -> list[dict]:
         if stocks:
             plate_stocks[plate["name"]] = stocks
     return merge_stocks(plate_stocks)
+
+
+def collect_son_plates(
+    collector, date: str, plates=None,
+    top_n: int = 8, son_top_n: int = 5, latest: bool = False,
+) -> list[dict]:
+    """采集走强板块的细分题材（子板块）强度排名。
+
+    流程：筛走强板块（排除银行，top_n）→ 逐板块拉细分题材 → 每板块取前 son_top_n 个细分。
+    collector 需实现 fetch_son_plates（见 collectors/kaipanla.py），通过鸭子类型依赖。
+    latest=True 表示 date 为最新交易日（细分接口当日数据未归档，须走当日域）。
+    """
+    if plates is None:
+        plates = collector.fetch_plate_ranking(date)
+    strong = filter_strong_plates(plates, top_n=top_n)
+    result = []
+    for plate in strong:
+        sons = collector.fetch_son_plates(plate["code"], date, latest=latest)
+        result.append({
+            "code": plate["code"],
+            "name": plate["name"],
+            "strength": plate["strength"],
+            "sons": sons[:son_top_n],
+        })
+    return result

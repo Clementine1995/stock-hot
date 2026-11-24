@@ -11,6 +11,7 @@
 
 import gzip
 import json
+import re
 import urllib.parse
 import urllib.request
 import uuid
@@ -69,6 +70,32 @@ _STOCK_BOARD = 23      # 几天几板（「首板」/「3连板」，空=无连�
 _STOCK_TOTAL_MV = 37   # 总市值（元）
 _STOCK_FLOAT_MV = 38   # 流通市值（元）
 _STOCK_LEAD_COUNT = 40 # 领涨次数
+
+# GetPlateInfo_w38（涨停复盘）返回 StockList 每项字段下标（涨停个股，见调研文档）
+_CAUSE_CODE = 0        # 股票代码
+_CAUSE_NAME = 1        # 股票名称
+_CAUSE_CHANGE_PCT = 4  # 当日涨幅 %
+_CAUSE_BOARD = 9       # 连板状态（「首板」/「2连板」/「8天6板」）
+_CAUSE_TAGS = 11       # 细分题材标签（「数据采集、减速器」）
+_CAUSE_PLATE = 16      # 所属题材（板块名）
+
+
+def _board_height(board: str) -> int:
+    """从连板状态文本解析连板高度（用于排序，高标在前）。
+
+    「首板」→1、「N连板」→N、「X天Y板」→Y；无法解析或为空返回 0。
+    """
+    if not board:
+        return 0
+    m = re.search(r"(\d+)\s*连板", board)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(\d+)\s*天\s*(\d+)\s*板", board)
+    if m:
+        return int(m.group(2))
+    if "首板" in board:
+        return 1
+    return 0
 
 
 def _row_get(row: list, index: int):
@@ -304,8 +331,42 @@ class KaipanlaCollector(Collector):
             })
         return stocks
 
-    def fetch_limit_up_ladder(self, date: str) -> dict:
-        """拉取指定交易日的全市场连板梯队（GetYTFP_SCTD，历史域 apphis）。
+    def fetch_son_plates(self, plate_id: str, date: str, latest: bool = False) -> list[dict]:
+        """拉取指定板块在指定交易日的细分题材（子板块）强度排名。
+
+        SonPlate_Info（c=ZhiShuRanking）返回 List 每项 [子代码, 子板块名, 子板块强度]，
+        已按强度降序。最新交易日的数据在历史域未归档（errcode=1020），须走当日域
+        （latest=True）；历史交易日走历史域（默认）。
+        """
+        host = _HQ_HOST if latest else _HIS_HOST
+        payload = self._post(host, {
+            "a": "SonPlate_Info",
+            "c": "ZhiShuRanking",
+            "IsShow": "1",
+            "Date": date,
+            "PlateID": plate_id,
+        })
+        errcode = str(payload.get("errcode"))
+        if errcode == "1020":
+            # 非交易日或当日数据未归档，返回空列表
+            return []
+        if errcode != "0":
+            raise RuntimeError(f"SonPlate_Info 接口返回错误: errcode={errcode}")
+        sons = []
+        for row in payload.get("List") or []:
+            sons.append({
+                "code": _row_get(row, 0),
+                "name": _row_get(row, 1),
+                "strength": _row_get(row, 2),
+            })
+        return sons
+
+    def fetch_limit_up_ladder(self, date: str, latest: bool = False) -> dict:
+        """拉取指定交易日的全市场连板梯队（DailyLimitPerformance）。
+
+        首板（PidType=1）与各级连板（PidType=2..5，5=五板及以上）分别拉取；
+        每只股票下标 15 为连板天数，用它精确分组（PidType=5 可能含 5/6/7…板）。
+        最新交易日走当日域（latest=True，历史域当天未归档）；历史交易日走历史域。
 
         返回按连板高度（2 板及以上）降序的梯队 + 首板数量：
             {
@@ -314,38 +375,45 @@ class KaipanlaCollector(Collector):
                 "first_board_count": int,   # 首板数量
                 "ladder": [{"board": int, "stocks": [{"code","name"}, ...]}, ...],
             }
-        反包板（Tip=0）与打开高度标注（Tip=9）不在标准梯队内，不采集。
         """
-        payload = self._post(_HIS_HOST, {
-            "a": "GetYTFP_SCTD",
-            "c": "FuPanLa",
-            "Date": date,
-        })
-        errcode = str(payload.get("errcode"))
-        if errcode == "1020":
-            return {"date": date, "max_board": 0, "first_board_count": 0, "ladder": []}
-        if errcode != "0":
-            raise RuntimeError(f"GetYTFP_SCTD 接口返回错误: errcode={errcode}")
-        groups = payload.get("List") or []
+        host = _HQ_HOST if latest else _HIS_HOST
+        ctrl = "HomeDingPan" if latest else "HisHomeDingPan"
+
+        def _fetch_board(pid_type: int) -> list:
+            payload = self._post(host, {
+                "Order": "0",
+                "a": "DailyLimitPerformance",
+                "st": "2000",
+                "c": ctrl,
+                "Index": "0",
+                "PidType": str(pid_type),
+                "Type": "4",
+                "Day": date,
+            })
+            errcode = str(payload.get("errcode"))
+            if errcode == "1020":
+                return []
+            if errcode != "0":
+                raise RuntimeError(f"DailyLimitPerformance 接口返回错误: errcode={errcode}")
+            info = payload.get("info") or []
+            return info[0] if info and isinstance(info[0], list) else []
+
+        first_count = len(_fetch_board(1))
+
         ladder_map: dict[int, list] = {}
-        first_count = 0
-        for group in groups:
-            tip = str(group.get("Tip", ""))
-            stocks = group.get("Stocks") or []
-            if tip == "1":
-                first_count = len(stocks)
-            elif tip in ("0", "9"):
-                continue  # 反包板 / 高度标注，不进标准梯队
-            else:
+        for pid in (2, 3, 4, 5):
+            for row in _fetch_board(pid):
                 try:
-                    board = int(tip)
+                    board = int(row[15]) if len(row) > 15 else pid
                 except (TypeError, ValueError):
-                    continue
-                if board >= 2:
-                    ladder_map[board] = [
-                        {"code": s.get("StockID"), "name": s.get("Name")}
-                        for s in stocks
-                    ]
+                    board = pid
+                if board < 2:
+                    board = pid
+                ladder_map.setdefault(board, []).append({
+                    "code": row[0],
+                    "name": row[1],
+                })
+
         ladder = [
             {"board": board, "stocks": ladder_map[board]}
             for board in sorted(ladder_map, reverse=True)
@@ -403,3 +471,97 @@ class KaipanlaCollector(Collector):
                 "status": _row_get(row, 12),
             })
         return {"date": date, "total": total, "abnormal": abnormal}
+
+    def fetch_limit_up_causes(self) -> dict:
+        """拉取最新交易日涨停复盘（涨停原因 + 涨停个股），用于「风向标 · 近期强势个股」。
+
+        GetPlateInfo_w38（c=DailyLimitResumption，当日域 apphwhq）返回：
+            nums.ZT = 涨停数 · nums.DT = 跌停数
+            list[] = 每个题材的涨停个股 StockList（每项下标见 _CAUSE_*）
+        仅当日域（历史域 errcode=1020，不可回查）。
+
+        返回：
+            {
+                "date": str,
+                "limit_up": int|None,     # 涨停数（nums.ZT）
+                "limit_down": int|None,   # 跌停数（nums.DT）
+                "stocks": [{"code","name","change_pct","board","plate","tags"}, ...],
+            }
+        stocks 按「连板高度降序 → 涨幅降序」排序（高标在前），并按代码去重
+        （同一股票可能出现在多个题材，保留连板高度最高的一条）。
+        """
+        payload = self._post(_HQ_HOST, {
+            "a": "GetPlateInfo_w38",
+            "c": "DailyLimitResumption",
+            "st": "100",
+        })
+        if str(payload.get("errcode")) != "0":
+            raise RuntimeError(
+                f"GetPlateInfo_w38 接口返回错误: errcode={payload.get('errcode')}"
+            )
+        nums = payload.get("nums") or {}
+
+        def _to_int(value):
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+
+        by_code: dict[str, dict] = {}
+        for plate in payload.get("list") or []:
+            plate_name = plate.get("ZSName") or ""
+            for row in plate.get("StockList") or []:
+                code = _row_get(row, _CAUSE_CODE)
+                if not code:
+                    continue
+                stock = {
+                    "code": code,
+                    "name": _row_get(row, _CAUSE_NAME),
+                    "change_pct": _row_get(row, _CAUSE_CHANGE_PCT),
+                    "board": _row_get(row, _CAUSE_BOARD) or "",
+                    "plate": plate_name,
+                    "tags": _row_get(row, _CAUSE_TAGS),
+                }
+                # 同一股票跨题材时保留连板高度最高的一条
+                prev = by_code.get(code)
+                if prev is None or _board_height(stock["board"]) > _board_height(prev["board"]):
+                    by_code[code] = stock
+
+        stocks = list(by_code.values())
+        stocks.sort(key=lambda s: (-_board_height(s["board"]), -(s["change_pct"] or 0)))
+        day = payload.get("date")
+        if not day:
+            day = (payload.get("Day") or [None])[0]
+        return {
+            "date": day,
+            "limit_up": _to_int(nums.get("ZT")),
+            "limit_down": _to_int(nums.get("DT")),
+            "stocks": stocks,
+        }
+
+    def fetch_market_limit_stats(self) -> dict:
+        """拉取当前最新交易日的实际涨停/跌停家数（MarketStockZDNum，当日域）。
+
+        返回 {"limit_up": int|None, "limit_down": int|None}，口径为实际涨停/实际跌停
+        （SJZT/SJDT），与情绪历史的 HisZhangFuDetail 一致。
+        """
+        payload = self._post(_HQ_HOST, {
+            "a": "MarketStockZDNum",
+            "c": "HomeDingPan",
+        })
+        if str(payload.get("errcode")) != "0":
+            raise RuntimeError(
+                f"MarketStockZDNum 接口返回错误: errcode={payload.get('errcode')}"
+            )
+
+        def _to_int(value):
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+
+        info = payload.get("info") or {}
+        return {
+            "limit_up": _to_int(info.get("SJZT")),
+            "limit_down": _to_int(info.get("SJDT")),
+        }

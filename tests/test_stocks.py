@@ -4,6 +4,7 @@ import unittest
 
 from src.indicators.stocks import (
     _parse_board,
+    collect_son_plates,
     filter_strong_plates,
     merge_stocks,
     pick_generals,
@@ -98,6 +99,46 @@ class PickGeneralsTest(unittest.TestCase):
         ]
         result = pick_generals(stocks, top_n=1)
         self.assertEqual(result[0]["code"], "b")
+
+
+class CollectSonPlatesTest(unittest.TestCase):
+    class _FakeCollector:
+        def __init__(self, mapping):
+            self._mapping = mapping
+            self.calls = []
+
+        def fetch_son_plates(self, plate_id, date, latest=False):
+            self.calls.append((plate_id, date, latest))
+            return self._mapping.get(plate_id, [])
+
+    def test_strong_filter_and_son_truncate_and_latest(self):
+        plates = [
+            {"code": "1", "name": "芯片", "strength": 100},
+            {"code": "2", "name": "银行", "strength": 90},
+            {"code": "3", "name": "机器人", "strength": 50},
+            {"code": "4", "name": "农业", "strength": -10},
+        ]
+        sons = [
+            {"code": f"s{i}", "name": f"细分{i}", "strength": 10 - i}
+            for i in range(6)
+        ]
+        collector = self._FakeCollector({"1": sons})
+        result = collect_son_plates(
+            collector, "2026-11-23", plates, top_n=3, son_top_n=3, latest=True
+        )
+        # 排除银行与负强度，仅走强板块
+        self.assertEqual([p["name"] for p in result], ["芯片", "机器人"])
+        # 每板块细分截断到 son_top_n
+        self.assertEqual(len(result[0]["sons"]), 3)
+        self.assertEqual(result[0]["sons"][0]["name"], "细分0")
+        # latest 透传给采集器
+        self.assertTrue(collector.calls[0][2])
+
+    def test_empty_son_is_kept(self):
+        plates = [{"code": "1", "name": "芯片", "strength": 100}]
+        collector = self._FakeCollector({"1": []})
+        result = collect_son_plates(collector, "2026-11-23", plates, top_n=3)
+        self.assertEqual(result[0]["sons"], [])
 
 
 if __name__ == "__main__":

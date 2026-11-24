@@ -24,6 +24,17 @@ _CONFIG_PATH = _PROJECT_ROOT / "config.local.json"
 
 _BASE_URL = "https://fuyao.aicubes.cn"
 _MONITOR_PATH = "/api/a-share/special-data/abnormal-monitor-list"
+_LIMIT_UP_POOL_PATH = "/api/a-share/special-data/limit-up-pool"
+_LIMIT_DOWN_POOL_PATH = "/api/a-share/special-data/limit-down-pool"
+_LIMIT_BREAK_POOL_PATH = "/api/a-share/special-data/limit-break-pool"
+_HOT_STOCK_LIST_PATH = "/api/a-share/special-data/hot-stock-list"
+
+
+def _date_to_ms(date_str: str) -> int:
+    """YYYY-MM-DD 转上海时区零点毫秒时间戳。"""
+    return int(
+        datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=_SHANGHAI_TZ).timestamp() * 1000
+    )
 
 
 def load_ths_api_key() -> str:
@@ -109,3 +120,66 @@ class ThsCollector:
                 break
             page += 1
         return {"state": state, "items": items}
+
+    def fetch_hot_stock_list(self, limit: int = 30) -> list[dict]:
+        """拉取同花顺热股榜单（近期强势/热门个股）。
+
+        返回按热度排名升序的个股列表，每项：
+            {"code","name","rank","heat","rank_change"}
+        heat 为热度值原始字符串，rank_change 为排名变化（正=上升）。
+        """
+        payload = self._get(_HOT_STOCK_LIST_PATH, {"period": "day", "limit": limit})
+        if payload.get("code") != 0:
+            raise RuntimeError(
+                f"hot-stock-list 返回错误: code={payload.get('code')} message={payload.get('message')}"
+            )
+        items = (payload.get("data") or {}).get("item") or []
+        result = []
+        for it in items:
+            thscode = it.get("thscode") or ""
+            code = thscode.split(".")[0] if "." in thscode else it.get("ticker")
+            result.append({
+                "code": code,
+                "name": it.get("name"),
+                "rank": it.get("rank"),
+                "heat": it.get("heat"),
+                "rank_change": it.get("rank_change"),
+            })
+        return result
+
+    def fetch_limit_stats(self, date_str: str) -> dict:
+        """拉取指定交易日的涨停/跌停/炸板统计与封板率。
+
+        date_str 格式 YYYY-MM-DD。涨停/跌停/炸板分别取 limit-up-pool /
+        limit-down-pool / limit-break-pool 的 pagination.total；封板率 =
+        涨停数 / (涨停数 + 炸板数)。炸板数缺失或分母为 0 时 seal_rate 为 None。
+        """
+        date_ms = _date_to_ms(date_str)
+
+        def _total(path: str):
+            payload = self._get(path, {"date_ms": date_ms, "page": 1, "size": 1})
+            if payload.get("code") != 0:
+                raise RuntimeError(
+                    f"{path} 返回错误: code={payload.get('code')} message={payload.get('message')}"
+                )
+            pag = (payload.get("data") or {}).get("pagination") or {}
+            return pag.get("total")
+
+        limit_up = _total(_LIMIT_UP_POOL_PATH)
+        limit_down = _total(_LIMIT_DOWN_POOL_PATH)
+        break_count = _total(_LIMIT_BREAK_POOL_PATH)
+
+        seal_rate = None
+        try:
+            denominator = int(limit_up) + int(break_count)
+            if denominator > 0:
+                seal_rate = round(int(limit_up) / denominator, 4)
+        except (TypeError, ValueError):
+            seal_rate = None
+
+        return {
+            "limit_up": limit_up,
+            "limit_down": limit_down,
+            "break_count": break_count,
+            "seal_rate": seal_rate,
+        }

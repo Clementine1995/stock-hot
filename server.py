@@ -23,48 +23,54 @@ from src.collectors.kaipanla import KaipanlaCollector
 from src.collectors.ths import ThsCollector, load_ths_api_key
 from src.indicators.frequency import count_strong_rank_days
 from src.indicators.mood import mood_temperature
-from src.indicators.stocks import collect_strong_stocks, pick_generals, pick_leaders
+from src.indicators.stocks import collect_son_plates, collect_strong_stocks, pick_generals, pick_leaders
 from src.llm.review import generate_review, load_review
 from src.render.mood import build_mood_series
 from src.render.wheel import build_panel_data
 from src.storage.store import (
     load_all_abnormals,
     load_all_ladders,
+    load_all_limit_performances,
     load_all_monitors,
     load_all_snapshots,
+    load_all_son_plates,
     load_all_stocks,
+    prune_snapshots,
     save_abnormal,
     save_ladder,
+    save_limit_performance,
     save_monitor,
     save_snapshot,
+    save_son_plates,
     save_stocks,
+    save_vane,
+    load_all_vanes,
 )
 
 _SHANGHAI_TZ = timezone(timedelta(hours=8))
 _WEB_DIR = Path(__file__).resolve().parent / "web"
 _INDEX_PATH = _WEB_DIR / "index.html"
 
+# 每日题材轮动明细最多展示的交易日数（避免日历墙无限累加）
+_WHEEL_MAX_DAYS = 15
+
 
 def _load_index() -> str:
     return _INDEX_PATH.read_text(encoding="utf-8")
 
 
-def _rank_plates(plates, key, reverse=True, n=10):
-    """按某字段给板块排序取前 n（忽略缺失值）。"""
-    return sorted(
-        (p for p in plates if p.get(key) is not None),
-        key=lambda p: p[key], reverse=reverse,
-    )[:n]
-
-
 def build_web_data() -> dict:
     """组装前端单页所需的结构化数据。"""
     snapshots = load_all_snapshots()
-    days, series, records = build_panel_data(snapshots)
+    # 每日题材轮动明细只保留最近 _WHEEL_MAX_DAYS 个交易日（情绪温度曲线仍用全量历史）
+    wheel_snapshots = (
+        snapshots[-_WHEEL_MAX_DAYS:] if len(snapshots) > _WHEEL_MAX_DAYS else snapshots
+    )
+    days, series, records = build_panel_data(wheel_snapshots)
     mood_series = build_mood_series(snapshots)
     # 题材名 -> {date: change_pct}，用于高频板块近 N 日涨跌幅走势图
     change_series: dict[str, dict[str, float]] = {}
-    for snap in snapshots:
+    for snap in wheel_snapshots:
         for plate in snap["plates"]:
             change_series.setdefault(plate["name"], {})[snap["date"]] = plate.get("change_pct")
 
@@ -94,12 +100,6 @@ def build_web_data() -> dict:
             "mood": mood,
             "strong_top10": strong,
             "weak_top10": weak,
-            # 板块多维榜单（当日市场全景）
-            "change_top10": _rank_plates(plates, "change_pct", True),      # 涨幅榜
-            "change_bottom10": _rank_plates(plates, "change_pct", False),  # 跌幅榜
-            "main_net_top10": _rank_plates(plates, "main_net", True),      # 主力净流入榜
-            "main_net_bottom10": _rank_plates(plates, "main_net", False),  # 主力净流出榜
-            "turnover_top10": _rank_plates(plates, "turnover", True),      # 成交额榜
         }
 
     ladders = load_all_ladders()
@@ -111,6 +111,15 @@ def build_web_data() -> dict:
     monitors = load_all_monitors()
     latest_monitor = monitors[-1] if monitors else None
 
+    sons = load_all_son_plates()
+    latest_son = sons[-1] if sons else None
+
+    performances = load_all_limit_performances()
+    latest_performance = performances[-1] if performances else None
+
+    vanes = load_all_vanes()
+    latest_vane = vanes[-1] if vanes else None
+
     return {
         "days": days,
         "series": series,
@@ -121,6 +130,9 @@ def build_web_data() -> dict:
         "ladder": latest_ladder,
         "abnormal": latest_abnormal,
         "monitor": latest_monitor,
+        "son": latest_son,
+        "performance": latest_performance,
+        "vane": latest_vane,
         "stock_pool": build_stock_pool(),
         "plate_frequency": count_strong_rank_days(snapshots, window=10, top_n=15),
     }
@@ -152,6 +164,17 @@ def build_stock_pool() -> dict:
 
     pool.sort(key=plate_turnover, reverse=True)
     return {"date": latest["date"], "plates": pool}
+
+
+def _prev_trading_day(date_str: str) -> str | None:
+    """从已有快照里找指定交易日之前最近的一个交易日（用于「昨日」对比）。"""
+    prev = None
+    for snap in load_all_snapshots():
+        if snap["date"] < date_str:
+            prev = snap["date"]
+        else:
+            break
+    return prev
 
 
 def find_latest_trading_day(collector: KaipanlaCollector, start):
@@ -320,7 +343,7 @@ class Handler(BaseHTTPRequestHandler):
             # 连板梯队：仅当日，失败不阻塞核心刷新
             n_ladder = 0
             try:
-                ladder = collector.fetch_limit_up_ladder(ds)
+                ladder = collector.fetch_limit_up_ladder(ds, latest=not date_arg)
                 save_ladder(ds, ladder)
                 n_ladder = len(ladder.get("ladder") or [])
             except Exception as exc:  # noqa: BLE001 —— 连板接口异常不阻断板块/情绪刷新
@@ -345,10 +368,84 @@ class Handler(BaseHTTPRequestHandler):
                     print("[monitor] 未配置同花顺 API key（config.local.json ths.api_key），跳过")
             except Exception as exc:  # noqa: BLE001 —— 同花顺接口异常不阻断板块/情绪刷新
                 print(f"[monitor] 采集失败（不影响刷新）: {exc}")
+            # 强题材细分（SonPlate_Info）：最新交易日走当日域，失败不阻塞核心刷新
+            n_son = 0
+            try:
+                son_plates = collect_son_plates(
+                    collector, ds, plates, top_n=8, son_top_n=5, latest=not date_arg,
+                )
+                if son_plates:
+                    save_son_plates(ds, {"plates": son_plates})
+                    n_son = len(son_plates)
+            except Exception as exc:  # noqa: BLE001 —— 细分接口异常不阻断板块/情绪刷新
+                print(f"[son] 采集失败（不影响刷新）: {exc}")
+            # 风向标（近期强势个股，同花顺热股榜单）：无 Key 跳过并保留已有快照，失败不阻塞
+            n_vane = 0
+            try:
+                ths_key = load_ths_api_key()
+                if ths_key:
+                    hot_stocks = ThsCollector(ths_key).fetch_hot_stock_list(limit=30)
+                    # 合并开盘啦涨停复盘的连板状态（涨停股打连板标签；非涨停强势股无标签）
+                    board_map: dict[str, str] = {}
+                    try:
+                        causes = collector.fetch_limit_up_causes()
+                        board_map = {s["code"]: s["board"] for s in causes.get("stocks", [])}
+                    except Exception as exc:  # noqa: BLE001 —— 连板标签合并失败不阻断
+                        print(f"[vane] 连板标签合并失败（不影响）: {exc}")
+                    stocks = [{
+                        "code": s["code"], "name": s["name"],
+                        "rank": s["rank"], "heat": s["heat"],
+                        "board": board_map.get(s["code"], ""),
+                    } for s in hot_stocks]
+                    save_vane(ds, {"source": "ths-hot-stock", "stocks": stocks})
+                    n_vane = len(stocks)
+                else:
+                    # 无 Key：保留已有风向标快照（线上显示发布时快照，不覆盖）
+                    print("[vane] 未配置同花顺 API key，保留已有风向标快照")
+            except Exception as exc:  # noqa: BLE001 —— 风向标接口异常不阻断板块/情绪刷新
+                print(f"[vane] 采集失败（不影响刷新）: {exc}")
+            # 涨停表现（涨停/跌停开盘啦 + 封板率同花顺）：失败不阻塞
+            n_limit = 0
+            try:
+                today_limit = collector.fetch_market_limit_stats()
+                prev_date = _prev_trading_day(ds)
+                yesterday_limit = collector.fetch_mood_history(prev_date) if prev_date else {}
+                today_seal = None
+                yesterday_seal = None
+                ths_key = load_ths_api_key()
+                if ths_key:
+                    ths_collector = ThsCollector(ths_key)
+                    try:
+                        today_seal = ths_collector.fetch_limit_stats(ds).get("seal_rate")
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"[limit] 今日封板率采集失败（不影响）: {exc}")
+                    if prev_date:
+                        try:
+                            yesterday_seal = ths_collector.fetch_limit_stats(prev_date).get("seal_rate")
+                        except Exception as exc:  # noqa: BLE001
+                            print(f"[limit] 昨日封板率采集失败（不影响）: {exc}")
+                save_limit_performance(ds, {
+                    "today": {
+                        "limit_up": today_limit.get("limit_up"),
+                        "limit_down": today_limit.get("limit_down"),
+                        "seal_rate": today_seal,
+                    },
+                    "yesterday": {
+                        "limit_up": yesterday_limit.get("limit_up"),
+                        "limit_down": yesterday_limit.get("limit_down"),
+                        "seal_rate": yesterday_seal,
+                    },
+                })
+                n_limit = 1
+            except Exception as exc:  # noqa: BLE001 —— 涨停表现异常不阻断板块/情绪刷新
+                print(f"[limit] 涨停表现采集失败（不影响刷新）: {exc}")
+            # 磁盘快照裁剪：只保留最近 15 个交易日，避免无限累加
+            n_pruned = prune_snapshots()
             self._send_json({
                 "ok": True, "date": ds,
                 "n_plates": len(plates), "n_stocks": len(stocks),
                 "n_ladder": n_ladder, "n_abnormal": n_abnormal, "n_monitor": n_monitor,
+                "n_son": n_son, "n_vane": n_vane, "n_pruned": n_pruned,
             })
         except Exception as exc:  # noqa: BLE001 —— 采集异常需如实返回前端
             self._send_json({"ok": False, "error": str(exc)}, 500)

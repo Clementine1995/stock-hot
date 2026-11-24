@@ -1,7 +1,8 @@
-"""板块强度榜出现频率统计的单测（纯函数，不碰真实接口）。"""
+"""板块强度榜出现频率统计与连板高度解析的单测（纯函数，不碰真实接口）。"""
 
 import unittest
 
+from src.collectors.kaipanla import _board_height
 from src.indicators.frequency import count_strong_rank_days
 
 
@@ -94,6 +95,24 @@ class TestCountStrongRankDays(unittest.TestCase):
         self.assertEqual(by_name["A"]["daily"], [1, 1, 0])
         # B 只在 11-01 上榜
         self.assertEqual(by_name["B"]["daily"], [1, 0, 0])
+
+
+class TestBoardHeight(unittest.TestCase):
+    def test_first_board(self):
+        self.assertEqual(_board_height("首板"), 1)
+
+    def test_n_consecutive_board(self):
+        self.assertEqual(_board_height("2连板"), 2)
+        self.assertEqual(_board_height("10连板"), 10)
+
+    def test_x_days_y_board(self):
+        self.assertEqual(_board_height("8天6板"), 6)
+        self.assertEqual(_board_height("4天3板"), 3)
+
+    def test_empty_or_unparseable(self):
+        self.assertEqual(_board_height(""), 0)
+        self.assertEqual(_board_height(None), 0)
+        self.assertEqual(_board_height("涨停"), 0)
 
 
 if __name__ == "__main__":

@@ -44,6 +44,47 @@
 - 实测样例：2026-11-13 → 涨 765/跌 4748/实涨 37/实跌 33（与 MoodNumCount 一致）；2026-11-10 → 涨 4273/跌 1149/涨停 95/跌停 0，sign=市场人气高涨。
 - 意义：**解开了「情绪温度历史不可回查」的死结**——温度公式的 4 个原料（涨跌家数+涨停跌停）全部可历史回查，历史温度与当日温度同口径、可同曲线。
 
+### ⑤ 板块细分题材（子板块）`SonPlate_Info`（`c=ZhiShuRanking`）— 2026-11-23 补充
+- 参数要点：`a=SonPlate_Info&c=ZhiShuRanking&IsShow=1&Date=YYYY-MM-DD&PlateID=<父板块代码>`。
+- 返回 `List`，每项 `[子代码, 子板块名, 子板块强度]`（3 字段），**已按强度降序**。
+- **最新交易日走当日域**（apphwhq，历史域当天未归档返回 errcode=1020）；历史交易日走历史域 apphis。
+- 实测样例（2026-11-23，芯片 801001 共 32 个细分）：光刻胶 4005 · 存储 2196 · 先进封装 1111 · 靶材 888 · 半导体设备 858 …（当日芯片细分第一正是「光刻胶」，与用户预期一致）。
+- 板块分级关系：`RealRankingInfo` 的 `ZSType` 决定分类——4=行业、5=概念（885/886 代码段，实为同花顺概念）、6/8=地域、7=题材（801 代码段）。`SonPlate_Info` 只对「题材」（ZSType=7）返回细分，部分题材（如商业航天）细分列表为空。
+- 用途：把「强题材 → 内部最强细分」落地为「今日强题材细分」面板（走强 top8 × 细分 top5）。
+
+### ⑥ 连板梯队 `DailyLimitPerformance`（`c=HomeDingPan`/`c=HisHomeDingPan`）— 2026-11-23 修正
+- 参数要点：`a=DailyLimitPerformance&Order=0&st=2000&PidType=<连板类型>&Type=4`；`PidType` 1=首板 / 2=二板 / 3=三板 / 4=四板 / 5=五板及以上。
+- **最新交易日走当日域**（apphwhq + `c=HomeDingPan`）；历史交易日走历史域（apphis + `c=HisHomeDingPan` + `Day=日期`）。
+- 返回 `info` 数组，`info[0]` 为股票列表；每只股票下标 0=代码、1=名称、**15=连板天数**（PidType=5 可能含 5/6/7…板，须用下标 15 精确分组）。
+- 实测 2026-11-23：首板 130 · 二板 13 · 三板 1 · 五板 2（真视通/盛剑科技）。
+- **坑（重要）**：`GetYTFP_SCTD`（`c=FuPanLa`）的 `Tip=1`「首板」只返回 3 只精选、`Tip=2` 也非全量，**不能用于全量首板/连板统计**；全量梯队必须用 `DailyLimitPerformance`。
+
+### ⑦ 封板率数据源（同花顺，开盘啦匿名接口无炸板数）— 2026-11-23 补充
+- 开盘啦匿名接口（w42）**不暴露「炸板数」**：探测 `MarketStockZDNum` / `MoodNumCount` / `HisZhangFuDetail` 及 20+ 候选接口名均无炸板字段（炸板/封板率在开盘啦 App「涨停表现」里，疑似走 w44 Token 体系，与「重点监控」同病）。
+- 改走**同花顺 Financial-API**（`fuyao.aicubes.cn`，需 X-api-key）：
+  - `GET /api/a-share/special-data/limit-up-pool`：涨停池，`data.pagination.total` = 涨停总数。
+  - `GET /api/a-share/special-data/limit-break-pool`：炸板池，`total` = 炸板总数。
+  - `GET /api/a-share/special-data/limit-down-pool`：跌停池，`total` = 跌停总数。
+  - 封板率 = 涨停 / (涨停 + 炸板)；`date_ms`（上海时区零点毫秒戳）支持历史回查。
+- 实测注意：当前环境代理 `127.0.0.1:14848` 对 `fuyao.aicubes.cn` CONNECT 隧道 502（直连被 sandbox 阻断），采集需网络恢复；代码已按失败降级（seal_rate=None）。
+
+### ⑧ 涨停复盘（涨停原因 + 涨停个股）`GetPlateInfo_w38`（`c=DailyLimitResumption`）— 2026-11-24 补充
+- 参数要点：`a=GetPlateInfo_w38&c=DailyLimitResumption&st=100`（当日域 apphwhq，**仅当日，历史域 errcode=1020**）。
+- 返回结构：
+  - `nums`：`SZJS`=上涨家数 · `XDJS`=下跌家数 · `ZT`=涨停数 · `DT`=跌停数 · `ZBL`（口径待确认，与同花顺封板率不一致，**不采用**）· `yestRase`=昨日涨停今表现。
+  - `list[]`：每个题材 `{ZSName: 板块名, StockList: [[19 字段]]}`，`StockList` 每项下标：`0`=代码 · `1`=名称 · `4`=涨幅% · `9`=连板状态（「首板」/「2连板」/「8天6板」）· `11`=细分题材标签 · `16`=所属题材。
+- 用途：作为「风向标 · 近期强势个股」——把全部涨停个股按连板高度降序（高标优先）排列，替代原「板块累计强度」口径。
+- 实测样例（2026-11-24，涨停 55/跌停 2，共 64 只含跨题材重复）：华东重机 8天6板（算力）· 全筑股份 6天4板（算力）· 九阳股份 6天4板（家电）· 中京电子 4连板（PCB）。
+- 连板高度解析：`N连板`→N、`X天Y板`→Y、`首板`→1（`_board_height`）。
+
+### ⑨ 风向标数据源结论：开盘啦匿名接口无「近期强势个股」，改用同花顺热股榜单 — 2026-11-24 修正
+- **用户纠正**：风向标 = 近期强势个股，不能只有涨停股。凡拓数创（301313，11-24 涨 16.64%、盘中触 20CM 涨停未封、5 日区间涨 55.79%）这种「近期连续大涨但非涨停」的个股也应在榜。
+- **开盘啦匿名接口（w42）拿不到**：探测 30+ 接口名（WindVane/StrongStock/QiangShiGu/区间涨幅等）全部 1020；炸板池 `HisDaBanList`/`DaBanList` 返回垃圾数据（"longhuvip.com" 重复串，已废弃）；`RealRankingInfo` 的 RStart/REnd 触发的是「机构增仓」而非区间涨幅。结论：**「近期强势/区间涨幅个股」走 w44 Token 体系**。
+- **改用同花顺热股榜单**：`GET /api/a-share/special-data/hot-stock-list?period=day&limit=30`（需 X-api-key），返回 `item[]` 每项 `{thscode,ticker,name,rank,heat,rank_change}`（热度排名，无涨幅字段）。
+  - 实测 2026-11-24 榜首：九阳股份、中际旭创、华胜天成、东山精密、新易盛… 凡拓数创第 18 位（在榜 ✓）。
+  - 展示时叠加开盘啦涨停复盘的连板状态（`GetPlateInfo_w38`，按 code 匹配），涨停股打连板标签、非涨停强势股无标签。
+  - 线上无 Key：保留发布时快照，不随刷新更新（与「监控期」同逻辑）。
+
 ## 四、「负强度」疑点已解
 
 开盘啦强度值**本身有正有负**：正=走强（样例图红色段）、负=走弱（样例图绿色段）。直接对应样例「题材强度轮动」面板的上下两段。
