@@ -453,14 +453,23 @@ class KaipanlaCollector(Collector):
             raise RuntimeError(f"GetPianLiZhi_Index 接口返回错误: errcode={errcode}")
         total = payload.get("Many_Num") or 0
         rows = payload.get("List") or []
-        abnormal = []
+        # 同一只股票接口会同时返回两条：flag=1（今日涨幅字段恒为 0，无效）与
+        # flag=0（真实收盘涨幅）。按 code 去重，优先保留 flag=0（有真实涨幅）。
+        by_code: dict[str, dict] = {}
         for row in rows:
-            abnormal.append({
-                "code": _row_get(row, 0),
+            code = _row_get(row, 0)
+            if not code:
+                continue
+            flag = _row_get(row, 2)
+            change_pct = _row_get(row, 4)
+            if flag != 0:
+                change_pct = None  # flag=1 记录的涨幅字段未填充，视为缺失
+            item = {
+                "code": code,
                 "name": _row_get(row, 1),
-                "flag": _row_get(row, 2),
+                "flag": flag,
                 "reason": _row_get(row, 3),
-                "change_pct": _row_get(row, 4),
+                "change_pct": change_pct,
                 "days": _row_get(row, 5),
                 "cum_deviation": _row_get(row, 6),
                 "trigger_desc": _row_get(row, 7),
@@ -469,11 +478,15 @@ class KaipanlaCollector(Collector):
                 "trigger_date": _row_get(row, 10),
                 "trigger_price": _row_get(row, 11),
                 "status": _row_get(row, 12),
-            })
+            }
+            prev = by_code.get(code)
+            if prev is None or flag == 0:
+                by_code[code] = item
+        abnormal = list(by_code.values())
         return {"date": date, "total": total, "abnormal": abnormal}
 
     def fetch_limit_up_causes(self) -> dict:
-        """拉取最新交易日涨停复盘（涨停原因 + 涨停个股），用于「风向标 · 近期强势个股」。
+        """拉取最新交易日涨停复盘（涨停原因 + 涨停个股）。
 
         GetPlateInfo_w38（c=DailyLimitResumption，当日域 apphwhq）返回：
             nums.ZT = 涨停数 · nums.DT = 跌停数
@@ -565,3 +578,74 @@ class KaipanlaCollector(Collector):
             "limit_up": _to_int(info.get("SJZT")),
             "limit_down": _to_int(info.get("SJDT")),
         }
+
+    # 大盘指数（四大指数点位 / 涨跌幅 / 成交额）
+    _INDEX_CODES = ["SH000001", "SZ399001", "SZ399006", "SH000688"]  # 上证/深成/创业板/科创50
+
+    @staticmethod
+    def _parse_index_row(row: dict) -> dict:
+        """解析指数行情行，统一两种接口（实时/历史）的字段类型。"""
+        def _f(v):
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return None
+
+        def _rate(v):
+            if v is None:
+                return None
+            try:
+                return float(str(v).replace("%", "").strip())
+            except ValueError:
+                return None
+
+        def _i(v):
+            try:
+                return int(v)
+            except (TypeError, ValueError):
+                return None
+
+        return {
+            "code": row.get("StockID"),
+            "name": row.get("prod_name"),
+            "last": _f(row.get("last_px")),
+            "change_pct": _rate(row.get("increase_rate")),
+            "change_amount": _f(row.get("increase_amount")),
+            "turnover": _i(row.get("turnover")),
+        }
+
+    def fetch_index_latest(self) -> list[dict]:
+        """拉取最新交易日四大指数实时行情（RefreshStockList，当日域 apphwhq）。
+
+        匿名接口，返回 [{"code","name","last","change_pct","change_amount","turnover"}, ...]。
+        不返回日期（当日域无 Day 字段），由调用方用已知最新交易日命名快照。
+        """
+        payload = self._post(_HQ_HOST, {
+            "a": "RefreshStockList",
+            "c": "UserSelectStock",
+            "StockIDList": ",".join(self._INDEX_CODES),
+            "Token": "",
+            "UserID": "",
+        })
+        if str(payload.get("errcode")) != "0":
+            raise RuntimeError(
+                f"RefreshStockList 接口返回错误: errcode={payload.get('errcode')}"
+            )
+        return [self._parse_index_row(r) for r in (payload.get("StockList") or [])]
+
+    def fetch_index_for(self, date: str) -> list[dict]:
+        """拉取指定交易日四大指数收盘行情（GetZsReal，历史域 apphis，Day 回查）。
+
+        非交易日（errcode=1020）返回空列表。
+        """
+        payload = self._post(_HIS_HOST, {
+            "a": "GetZsReal",
+            "c": "StockL2History",
+            "Day": date,
+        })
+        errcode = str(payload.get("errcode"))
+        if errcode == "1020":
+            return []
+        if errcode != "0":
+            raise RuntimeError(f"GetZsReal 接口返回错误: errcode={errcode}")
+        return [self._parse_index_row(r) for r in (payload.get("StockList") or [])]

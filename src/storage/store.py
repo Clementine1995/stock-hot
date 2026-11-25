@@ -18,7 +18,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 # 各类快照在磁盘上最多保留的交易日数（超出自动清理；data/ 为可再生派生数据）
 _MAX_SNAPSHOT_DAYS = 15
 
-# 按交易日命名的快照文件前缀，统一参与裁剪
+# 按交易日命名的快照文件前缀，统一参与裁剪（保留 _MAX_SNAPSHOT_DAYS 个交易日）
 _SNAPSHOT_PREFIXES = (
     "snapshot-",   # 板块强度排名 + 市场情绪
     "stocks-",     # 板块成分股
@@ -27,16 +27,19 @@ _SNAPSHOT_PREFIXES = (
     "monitor-",    # 严重异动监控期（同花顺）
     "son-",        # 强题材细分
     "limit-performance-",  # 涨停表现（涨停/跌停/封板率）
-    "vane-",       # 风向标（近期强势个股）
 )
+
+# 大盘指数快照单独保留更长窗口：MA20 与「近20日高低点」需要 ≥20 个交易日
+_INDEX_PREFIX = "index-"
+_INDEX_MAX_DAYS = 30
 
 
 def prune_snapshots(keep: int = _MAX_SNAPSHOT_DAYS) -> int:
     """删除 data/ 下超过最近 keep 个交易日的旧快照，返回删除的文件总数。
 
-    覆盖六类按交易日命名的快照（见 _SNAPSHOT_PREFIXES）。文件名按日期字典序
-    升序，保留最近 keep 个、删除更早的。data/ 为可再生派生数据（backfill / 刷新
-    可重拉），删除低风险。
+    覆盖按交易日命名的快照（见 _SNAPSHOT_PREFIXES，保留 keep 个）；大盘指数快照
+    （index-*）单独保留 _INDEX_MAX_DAYS 个。文件名按日期字典序升序，保留最近的、
+    删除更早的。data/ 为可再生派生数据（backfill / 刷新可重拉），删除低风险。
     """
     removed = 0
     for prefix in _SNAPSHOT_PREFIXES:
@@ -45,6 +48,11 @@ def prune_snapshots(keep: int = _MAX_SNAPSHOT_DAYS) -> int:
             for path in files[:-keep]:
                 path.unlink()
                 removed += 1
+    index_files = sorted(DATA_DIR.glob(f"{_INDEX_PREFIX}*.json"))
+    if len(index_files) > _INDEX_MAX_DAYS:
+        for path in index_files[:-_INDEX_MAX_DAYS]:
+            path.unlink()
+            removed += 1
     return removed
 
 
@@ -271,21 +279,23 @@ def load_all_limit_performances() -> list[dict]:
     return performances
 
 
-def vane_path(date: str) -> Path:
-    """返回某交易日风向标快照文件路径。"""
-    return DATA_DIR / f"vane-{date}.json"
+def index_path(date: str) -> Path:
+    """返回某交易日大盘指数快照文件路径。"""
+    return DATA_DIR / f"index-{date}.json"
 
 
-def save_vane(date: str, vane_data: dict) -> Path:
-    """把某交易日的风向标（近期强势个股）落成 JSON 快照，返回文件路径。
+def save_index(date: str, indexes: list[dict]) -> Path:
+    """把某交易日四大指数行情落成 JSON 快照，返回文件路径。
 
-    vane_data 为 {"limit_up","limit_down","stocks":[{code,name,change_pct,board,plate,tags},...]}。
+    indexes 为 [{"code","name","last","change_pct","change_amount","turnover"}, ...]。
     """
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    snapshot = dict(vane_data)
-    snapshot["date"] = date
-    snapshot["collected_at"] = datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds")
-    path = vane_path(date)
+    snapshot = {
+        "date": date,
+        "collected_at": datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds"),
+        "indexes": indexes,
+    }
+    path = index_path(date)
     path.write_text(
         json.dumps(snapshot, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -293,10 +303,10 @@ def save_vane(date: str, vane_data: dict) -> Path:
     return path
 
 
-def load_all_vanes() -> list[dict]:
-    """读取 data/ 下全部风向标快照，按日期升序返回。"""
-    vanes = []
-    for path in sorted(DATA_DIR.glob("vane-*.json")):
-        vanes.append(json.loads(path.read_text(encoding="utf-8")))
-    vanes.sort(key=lambda s: s["date"])
-    return vanes
+def load_all_indexes() -> list[dict]:
+    """读取 data/ 下全部大盘指数快照，按日期升序返回。"""
+    snapshots = []
+    for path in sorted(DATA_DIR.glob("index-*.json")):
+        snapshots.append(json.loads(path.read_text(encoding="utf-8")))
+    snapshots.sort(key=lambda s: s["date"])
+    return snapshots

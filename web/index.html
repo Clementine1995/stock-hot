@@ -152,6 +152,50 @@
   .perf-val.down { color: var(--down); }
   .perf-val.perf-yesterday { color: var(--muted); font-weight: 600; font-size: 14px; }
 
+  /* 大盘分析 */
+  .market-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 14px; }
+  .market-card h2 { margin: 0 0 12px; font-size: 14px; color: #4d5967; }
+  .market-card h2 .sub { font-size: 11px; font-weight: 400; color: var(--muted); }
+
+  .market-status { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .status-badge { font-size: 22px; font-weight: 800; padding: 7px 18px; border-radius: 9px; color: #fff; line-height: 1.2; }
+  .status-badge.up { background: var(--up); }
+  .status-badge.down { background: var(--down); }
+  .status-badge.flat { background: #f08c00; }
+  .market-status .status-reason { flex: 1; min-width: 200px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+  .market-status .sh-now { text-align: right; }
+  .sh-now .px { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .sh-now .chg { font-size: 13px; font-weight: 700; margin-top: 2px; }
+  .sh-now .chg.up { color: var(--up); }
+  .sh-now .chg.down { color: var(--down); }
+  .sh-now .chg.flat { color: var(--muted); }
+
+  .idx-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .idx-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fff; }
+  .idx-name { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .idx-last { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .idx-chg { font-size: 13px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .idx-chg.up { color: var(--up); }
+  .idx-chg.down { color: var(--down); }
+  .idx-chg.flat { color: var(--muted); }
+  .idx-turnover { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  .turnover-summary { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
+  .turnover-now { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .turnover-delta { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .turnover-delta.up { color: var(--up); }
+  .turnover-delta.down { color: var(--down); }
+  .turnover-delta.flat { color: var(--muted); }
+  .turnover-prev { font-size: 13px; color: var(--muted); }
+
+  .ps-grid { display: flex; gap: 14px; flex-wrap: wrap; }
+  .ps-item { flex: 1; min-width: 150px; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fff; }
+  .ps-item .k { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .ps-item .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .ps-item .d { font-size: 12px; margin-top: 5px; color: var(--muted); }
+  .ps-item.pressure .k { color: var(--up); }
+  .ps-item.support .k { color: var(--down); }
+
   /* 连板梯队 */
   .ladder-rung { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px dashed #f0ede6; }
   .ladder-rung:last-child { border-bottom: none; }
@@ -169,6 +213,10 @@
   .abn-left { flex: 1; min-width: 0; }
   .abn-name { font-size: 13px; font-weight: 600; }
   .abn-code { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .abn-chg { font-size: 12px; font-weight: 700; margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .abn-chg.up { color: var(--up); }
+  .abn-chg.down { color: var(--down); }
+  .abn-chg.flat { color: var(--muted); }
   .abn-reason { font-size: 11px; color: #4d5967; margin-top: 3px; line-height: 1.4; }
   .abn-right { flex-shrink: 0; text-align: right; }
   .abn-dev { font-size: 15px; font-weight: 800; color: var(--up); font-variant-numeric: tabular-nums; }
@@ -292,25 +340,6 @@
   .trend-chart { width: 100%; display: block; }
   .trend-empty { font-size: 12px; color: var(--muted); padding: 10px 4px; }
 
-  /* 风向标 · 近期强势个股 */
-  .vane-board, #vane-board { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px 12px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
-  .vane-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-  .vane-title { font-size: 16px; font-weight: 800; letter-spacing: .3px; }
-  .vane-title .hl-tag { color: var(--up); }
-  .vane-sub { font-size: 12px; color: var(--muted); }
-  .vane-meta { font-size: 12px; color: var(--muted); margin-left: auto; }
-  .vane-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
-  .vane-item { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 8px 10px; }
-  .vane-top { display: flex; align-items: center; gap: 6px; }
-  .vane-rank { flex-shrink: 0; width: 18px; height: 18px; line-height: 18px; text-align: center; font-size: 11px; font-weight: 700; border-radius: 5px; background: #f0ede6; color: var(--muted); }
-  .vane-item:nth-child(-n+3) .vane-rank { background: var(--up); color: #fff; }
-  .vane-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
-  .vane-code { color: var(--muted); font-size: 10px; font-weight: 400; margin-left: 4px; font-variant-numeric: tabular-nums; }
-  .vane-board { flex-shrink: 0; font-size: 10px; font-weight: 700; color: #fff; background: var(--up); border-radius: 4px; padding: 1px 5px; }
-  .vane-bottom { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
-  .vane-plate { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
-  .vane-empty { font-size: 12px; color: var(--muted); margin-top: 6px; }
-
   /* 今日强题材细分 */
   .son-board, #son-board {
     background: var(--card); border: 1px solid var(--line); border-radius: 10px;
@@ -424,15 +453,14 @@
     /* 票池：单列铺满 */
     .pool-grid { grid-template-columns: 1fr; }
 
-    /* 风向标：移动端两列卡片，避免单列过长 */
-    .vane-board, #vane-board { padding: 14px 14px 10px; }
-    .vane-list { grid-template-columns: repeat(2, 1fr); gap: 6px; }
-    .vane-item { padding: 7px 8px; }
-    .vane-meta { margin-left: 0; width: 100%; }
-
     /* 卡片内边距收紧 */
     .mood-card { padding: 14px 14px; }
     .temp-big { font-size: 44px; }
+
+    /* 大盘：四大指数两列、状态横幅换行 */
+    .market-card { padding: 14px 14px; }
+    .idx-grid { grid-template-columns: repeat(2, 1fr); }
+    .market-status .sh-now { text-align: left; }
 
     /* 底部详情：纵向排列，时间轴满宽 */
     footer#detail { flex-direction: column; gap: 10px; padding: 10px 12px 14px; }
@@ -448,6 +476,7 @@
     <button class="tab active" data-tab="wheel">题材轮动</button>
     <button class="tab" data-tab="mood">情绪温度</button>
     <button class="tab" data-tab="stock">核心票池</button>
+    <button class="tab" data-tab="market">大盘</button>
   </nav>
   <div class="actions">
     <span id="status" class="status">加载中…</span>
@@ -456,7 +485,6 @@
 </header>
 
 <section id="tab-wheel" class="tab-panel active">
-  <div id="vane-board"></div>
   <div id="freq-board" style="margin-top:4px"></div>
   <div id="son-board"></div>
   <div class="daily-collapse">
@@ -485,6 +513,7 @@
 
 <section id="tab-mood" class="tab-panel"><div class="empty-tip">加载中…</div></section>
 <section id="tab-stock" class="tab-panel"><div class="empty-tip">加载中…</div></section>
+<section id="tab-market" class="tab-panel"><div class="empty-tip">加载中…</div></section>
 
 <footer id="detail">
   <div id="detail-panel"></div>
@@ -582,8 +611,8 @@ function renderAll() {
   renderMood();
   renderStockPool();
   renderFreq();
-  renderVane();
   renderSon();
+  renderMarket();
 }
 
 /* ---------- 题材轮动（日历墙） ---------- */
@@ -822,9 +851,17 @@ function renderAbnormal() {
   let body = '';
   list.forEach(function (a) {
     const dev = (a.cum_deviation !== null && a.cum_deviation !== undefined) ? a.cum_deviation + '%' : '—';
+    let chg = '';
+    if (a.change_pct !== null && a.change_pct !== undefined) {
+      const v = Number(a.change_pct);
+      if (isFinite(v)) {
+        const cls = v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+        chg = '<span class="abn-chg ' + cls + '">' + (v > 0 ? '+' : '') + v.toFixed(2) + '%</span>';
+      }
+    }
     body += '<div class="abn-item">' +
       '<div class="abn-left">' +
-        '<div class="abn-name">' + (a.name || '') + '<span class="abn-code">' + (a.code || '') + '</span></div>' +
+        '<div class="abn-name">' + (a.name || '') + '<span class="abn-code">' + (a.code || '') + '</span>' + chg + '</div>' +
         '<div class="abn-reason">' + (a.reason || '') + '</div>' +
       '</div>' +
       '<div class="abn-right">' +
@@ -1185,38 +1222,6 @@ function renderFreq() {
   });
 }
 
-function renderVane() {
-  const board = document.getElementById('vane-board');
-  if (!board) return;
-  const V = DATA.vane;
-  if (!V || !V.stocks || !V.stocks.length) { board.innerHTML = ''; return; }
-  const stocks = V.stocks.slice(0, 30);
-  const fmtHeat = function (h) {
-    const n = Number(h);
-    if (!n) return '';
-    return n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n);
-  };
-  let html = '<div class="vane-head">' +
-    '<span class="vane-title">风向标<span class="hl-tag"> 近期强势个股</span></span>' +
-    '<span class="vane-sub">同花顺热股榜单 · 红=连板</span>' +
-    '<span class="vane-meta">' + (V.date || '') + ' · top' + stocks.length + '</span>' +
-    '</div>' +
-    '<div class="vane-list">';
-  stocks.forEach(function (s, i) {
-    const r = s.rank != null ? s.rank : (i + 1);
-    html += '<div class="vane-item">' +
-      '<div class="vane-top">' +
-        '<span class="vane-rank">' + r + '</span>' +
-        '<span class="vane-name">' + (s.name || '') + '<span class="vane-code">' + (s.code || '') + '</span></span>' +
-        (s.board ? '<span class="vane-board">' + s.board + '</span>' : '') +
-      '</div>' +
-      (s.heat ? '<div class="vane-bottom"><span class="vane-plate">热度 ' + fmtHeat(s.heat) + '</span></div>' : '') +
-      '</div>';
-  });
-  html += '</div>';
-  board.innerHTML = html;
-}
-
 function renderSon() {
   const board = document.getElementById('son-board');
   if (!board) return;
@@ -1246,6 +1251,122 @@ function renderSon() {
       '</div>';
   });
   board.innerHTML = html;
+}
+
+/* ---------- 大盘分析 ---------- */
+function seriesChartSVG(points, opts) {
+  const W = 860, H = 260, L = 54, R = 826, T = 22, B = 212;
+  const vals = points.map(function (p) { return p.v; });
+  const extra = (opts.extraLines || []).map(function (l) { return l.value; });
+  let min = Math.min.apply(null, vals.concat(extra));
+  let max = Math.max.apply(null, vals.concat(extra));
+  if (!isFinite(min) || !isFinite(max)) { min = 0; max = 1; }
+  if (min === max) { max = min + 1; }
+  const pad = (max - min) * 0.12;
+  const yMin = min - pad, yMax = max + pad;
+  const y = function (v) { return B - (v - yMin) / (yMax - yMin) * (B - T); };
+  const parts = [];
+  for (let i = 0; i <= 4; i++) {
+    const v = yMin + (yMax - yMin) * i / 4;
+    const yy = y(v);
+    parts.push('<line x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + R + '" y2="' + yy.toFixed(1) + '" stroke="#e9e6df"/>');
+    parts.push('<text x="' + (L - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="#7b8794">' + opts.axisFmt(v) + '</text>');
+  }
+  (opts.extraLines || []).forEach(function (l) {
+    const yy = y(l.value);
+    parts.push('<line x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + R + '" y2="' + yy.toFixed(1) + '" stroke="' + l.color + '" stroke-width="1.5" stroke-dasharray="5 4"/>');
+    parts.push('<text x="' + (R - 4) + '" y="' + (yy - 5).toFixed(1) + '" text-anchor="end" font-size="10" fill="' + l.color + '">' + l.label + '</text>');
+  });
+  const n = points.length;
+  const pts = points.map(function (p, i) {
+    const x = L + (R - L) * (n > 1 ? i / (n - 1) : 0.5);
+    return { x: x, y: y(p.v), v: p.v, d: p.d };
+  });
+  if (pts.length >= 2) {
+    parts.push('<polyline points="' + pts.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ') + '" fill="none" stroke="' + opts.color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>');
+  }
+  const labelStep = Math.max(1, Math.ceil(pts.length / 10));
+  pts.forEach(function (p, idx) {
+    const show = idx % labelStep === 0 || idx === pts.length - 1;
+    parts.push('<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="4" fill="' + opts.color + '" stroke="#fff" stroke-width="2"/>');
+    if (show) {
+      parts.push('<text x="' + p.x.toFixed(1) + '" y="' + (p.y - 8).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="700" fill="' + opts.color + '">' + opts.valFmt(p.v) + '</text>');
+      parts.push('<text x="' + p.x.toFixed(1) + '" y="' + (B + 20) + '" text-anchor="middle" font-size="10" fill="#7b8794">' + md(p.d) + '</text>');
+    }
+  });
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" style="width:100%;display:block">' + parts.join('') + '</svg>';
+}
+
+function renderMarket() {
+  const sec = document.getElementById('tab-market');
+  const M = DATA.market;
+  if (!M || !M.indexes || !M.indexes.length) {
+    sec.innerHTML = '<div class="empty-tip">暂无大盘数据，点右上角「刷新数据」采集</div>';
+    return;
+  }
+  const chgCls = function (v) { const n = Number(v) || 0; return n > 0 ? 'up' : (n < 0 ? 'down' : 'flat'); };
+  const pct = function (v) {
+    if (v === null || v === undefined) return '—';
+    const n = Number(v);
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  };
+  const amtYi = function (v) {
+    if (v === null || v === undefined) return '—';
+    const n = Number(v) / 1e8;
+    return n >= 10000 ? (n / 10000).toFixed(2) + '万亿' : Math.round(n) + '亿';
+  };
+
+  const statusCls = M.status === '上升' ? 'up' : (M.status === '下降' ? 'down' : 'flat');
+  const sh = M.indexes.filter(function (i) { return i.code === 'SH000001'; })[0] || M.indexes[0];
+
+  // 状态横幅
+  let html = '<div class="market-card"><div class="market-status">' +
+    '<span class="status-badge ' + statusCls + '">' + M.status + '</span>' +
+    '<span class="status-reason">' + (M.status_reason || '') + '</span>' +
+    (sh ? '<span class="sh-now"><div class="px">' + Number(sh.last).toFixed(2) + '</div><div class="chg ' + chgCls(sh.change_pct) + '">' + pct(sh.change_pct) + '</div></span>' : '') +
+    '</div></div>';
+
+  // 四大指数
+  html += '<div class="market-card"><h2>四大指数<span class="sub">' + M.date + '</span></h2><div class="idx-grid">' +
+    M.indexes.map(function (i) {
+      return '<div class="idx-card"><div class="idx-name">' + i.name + '</div>' +
+        '<div class="idx-last">' + Number(i.last).toFixed(2) + '</div>' +
+        '<div class="idx-chg ' + chgCls(i.change_pct) + '">' + pct(i.change_pct) + '</div>' +
+        '<div class="idx-turnover">成交 ' + amtYi(i.turnover) + '</div></div>';
+    }).join('') +
+    '</div></div>';
+
+  // 两市成交额
+  const to = M.total_turnover, tp = M.total_turnover_prev;
+  const delta = (to !== null && to !== undefined && tp !== null && tp !== undefined) ? (to - tp) : null;
+  const deltaPct = (delta !== null && tp) ? (delta / tp * 100) : null;
+  html += '<div class="market-card"><h2>两市成交额<span class="sub">上证 + 深证</span></h2>' +
+    '<div class="turnover-summary">' +
+      '<span class="turnover-now">' + amtYi(to) + '</span>' +
+      (delta !== null ? '<span class="turnover-delta ' + chgCls(delta) + '">较昨日 ' + (delta > 0 ? '+' : '') + amtYi(delta) + (deltaPct !== null ? '（' + (deltaPct > 0 ? '+' : '') + deltaPct.toFixed(1) + '%）' : '') + '</span>' : '') +
+      '<span class="turnover-prev">昨日 ' + amtYi(tp) + '</span>' +
+    '</div>' +
+    '<div class="chart-wrap">' + seriesChartSVG(
+      M.turnover_series.map(function (t) { return { d: t.date, v: t.total / 1e8 }; }),
+      { color: '#4d5967', axisFmt: function (v) { return Math.round(v) + '亿'; }, valFmt: function (v) { return Math.round(v) + '亿'; } }
+    ) + '</div></div>';
+
+  // 压力位 / 支撑位 + 上证走势
+  const extraLines = [];
+  if (M.pressure !== null && M.pressure !== undefined) extraLines.push({ value: M.pressure, color: '#e03131', label: '压力 ' + Number(M.pressure).toFixed(0) });
+  if (M.support !== null && M.support !== undefined) extraLines.push({ value: M.support, color: '#0ca678', label: '支撑 ' + Number(M.support).toFixed(0) });
+  html += '<div class="market-card"><h2>上证指数 · 压力位 / 支撑位<span class="sub">近20日收盘价</span></h2>' +
+    '<div class="ps-grid">' +
+      '<div class="ps-item pressure"><div class="k">压力位（近20日最高）</div><div class="v">' + (M.pressure !== null ? Number(M.pressure).toFixed(2) : '—') + '</div><div class="d">距当前 ' + pct(M.pressure_pct) + '</div></div>' +
+      '<div class="ps-item support"><div class="k">支撑位（近20日最低）</div><div class="v">' + (M.support !== null ? Number(M.support).toFixed(2) : '—') + '</div><div class="d">距当前 ' + pct(M.support_pct) + '</div></div>' +
+      '<div class="ps-item"><div class="k">MA5 / MA20</div><div class="v">' + (M.ma5 !== null ? Number(M.ma5).toFixed(0) : '—') + ' / ' + (M.ma20 !== null ? Number(M.ma20).toFixed(0) : '—') + '</div><div class="d">动态均线参考</div></div>' +
+    '</div>' +
+    '<div class="chart-wrap" style="margin-top:12px">' + seriesChartSVG(
+      M.sh_series.map(function (s) { return { d: s.date, v: s.close }; }),
+      { color: '#e03131', axisFmt: function (v) { return v.toFixed(0); }, valFmt: function (v) { return v.toFixed(0); }, extraLines: extraLines }
+    ) + '</div></div>';
+
+  sec.innerHTML = html;
 }
 
 function openPlateStocks(name, code) {

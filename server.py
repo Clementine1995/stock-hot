@@ -22,6 +22,7 @@ from urllib.parse import urlparse, parse_qs
 from src.collectors.kaipanla import KaipanlaCollector
 from src.collectors.ths import ThsCollector, load_ths_api_key
 from src.indicators.frequency import count_strong_rank_days
+from src.indicators.market import build_market_data
 from src.indicators.mood import mood_temperature
 from src.indicators.stocks import collect_son_plates, collect_strong_stocks, pick_generals, pick_leaders
 from src.llm.review import generate_review, load_review
@@ -29,6 +30,7 @@ from src.render.mood import build_mood_series
 from src.render.wheel import build_panel_data
 from src.storage.store import (
     load_all_abnormals,
+    load_all_indexes,
     load_all_ladders,
     load_all_limit_performances,
     load_all_monitors,
@@ -37,14 +39,13 @@ from src.storage.store import (
     load_all_stocks,
     prune_snapshots,
     save_abnormal,
+    save_index,
     save_ladder,
     save_limit_performance,
     save_monitor,
     save_snapshot,
     save_son_plates,
     save_stocks,
-    save_vane,
-    load_all_vanes,
 )
 
 _SHANGHAI_TZ = timezone(timedelta(hours=8))
@@ -117,8 +118,7 @@ def build_web_data() -> dict:
     performances = load_all_limit_performances()
     latest_performance = performances[-1] if performances else None
 
-    vanes = load_all_vanes()
-    latest_vane = vanes[-1] if vanes else None
+    market = build_market_data(load_all_indexes())
 
     return {
         "days": days,
@@ -132,7 +132,7 @@ def build_web_data() -> dict:
         "monitor": latest_monitor,
         "son": latest_son,
         "performance": latest_performance,
-        "vane": latest_vane,
+        "market": market,
         "stock_pool": build_stock_pool(),
         "plate_frequency": count_strong_rank_days(snapshots, window=10, top_n=15),
     }
@@ -210,6 +210,43 @@ def collect_stocks_archived(collector, start_date_str, plates):
             return date_str, stocks
         day -= timedelta(days=1)
     return start_date_str, []
+
+
+# 大盘指数快照至少需要的交易日数（MA20 + 近20日高低点）
+_INDEX_MIN_DAYS = 20
+
+
+def collect_market_indexes(collector: KaipanlaCollector, latest_date: str) -> tuple[int, int]:
+    """采集最新交易日四大指数，并回补缺失历史，凑够 _INDEX_MIN_DAYS 个交易日。
+
+    返回 (n_index, n_backfilled)：n_index 为本次新采集的最新指数数（1 表示成功），
+    n_backfilled 为本次回补的历史交易日数。失败抛异常，由调用方兜底（不阻断刷新）。
+    """
+    n_index = 0
+    indexes = collector.fetch_index_latest()
+    if indexes:
+        save_index(latest_date, indexes)
+        n_index = len(indexes)
+
+    existing = {s["date"] for s in load_all_indexes()}
+    n_backfilled = 0
+    if len(existing) < _INDEX_MIN_DAYS:
+        day = datetime.strptime(latest_date, "%Y-%m-%d").date()
+        for _ in range(60):  # 最多回退 60 个自然日，覆盖长假
+            ds = day.strftime("%Y-%m-%d")
+            if ds not in existing:
+                try:
+                    idx = collector.fetch_index_for(ds)
+                    if idx:
+                        save_index(ds, idx)
+                        existing.add(ds)
+                        n_backfilled += 1
+                        if len(existing) >= _INDEX_MIN_DAYS:
+                            break
+                except Exception:  # noqa: BLE001 —— 单日回查失败跳过，继续往前
+                    pass
+            day -= timedelta(days=1)
+    return n_index, n_backfilled
 
 
 # 每日点评（DeepSeek 付费调用）默认关闭：发布后 /api/review 会暴露到公网，开启会消耗 token。
@@ -379,31 +416,6 @@ class Handler(BaseHTTPRequestHandler):
                     n_son = len(son_plates)
             except Exception as exc:  # noqa: BLE001 —— 细分接口异常不阻断板块/情绪刷新
                 print(f"[son] 采集失败（不影响刷新）: {exc}")
-            # 风向标（近期强势个股，同花顺热股榜单）：无 Key 跳过并保留已有快照，失败不阻塞
-            n_vane = 0
-            try:
-                ths_key = load_ths_api_key()
-                if ths_key:
-                    hot_stocks = ThsCollector(ths_key).fetch_hot_stock_list(limit=30)
-                    # 合并开盘啦涨停复盘的连板状态（涨停股打连板标签；非涨停强势股无标签）
-                    board_map: dict[str, str] = {}
-                    try:
-                        causes = collector.fetch_limit_up_causes()
-                        board_map = {s["code"]: s["board"] for s in causes.get("stocks", [])}
-                    except Exception as exc:  # noqa: BLE001 —— 连板标签合并失败不阻断
-                        print(f"[vane] 连板标签合并失败（不影响）: {exc}")
-                    stocks = [{
-                        "code": s["code"], "name": s["name"],
-                        "rank": s["rank"], "heat": s["heat"],
-                        "board": board_map.get(s["code"], ""),
-                    } for s in hot_stocks]
-                    save_vane(ds, {"source": "ths-hot-stock", "stocks": stocks})
-                    n_vane = len(stocks)
-                else:
-                    # 无 Key：保留已有风向标快照（线上显示发布时快照，不覆盖）
-                    print("[vane] 未配置同花顺 API key，保留已有风向标快照")
-            except Exception as exc:  # noqa: BLE001 —— 风向标接口异常不阻断板块/情绪刷新
-                print(f"[vane] 采集失败（不影响刷新）: {exc}")
             # 涨停表现（涨停/跌停开盘啦 + 封板率同花顺）：失败不阻塞
             n_limit = 0
             try:
@@ -439,13 +451,21 @@ class Handler(BaseHTTPRequestHandler):
                 n_limit = 1
             except Exception as exc:  # noqa: BLE001 —— 涨停表现异常不阻断板块/情绪刷新
                 print(f"[limit] 涨停表现采集失败（不影响刷新）: {exc}")
+            # 大盘指数（四大指数 + 两市成交额）：采集最新 + 回补缺失历史，失败不阻塞
+            n_index = 0
+            n_index_backfill = 0
+            try:
+                n_index, n_index_backfill = collect_market_indexes(collector, ds)
+            except Exception as exc:  # noqa: BLE001 —— 指数接口异常不阻断板块/情绪刷新
+                print(f"[index] 大盘指数采集失败（不影响刷新）: {exc}")
             # 磁盘快照裁剪：只保留最近 15 个交易日，避免无限累加
             n_pruned = prune_snapshots()
             self._send_json({
                 "ok": True, "date": ds,
                 "n_plates": len(plates), "n_stocks": len(stocks),
                 "n_ladder": n_ladder, "n_abnormal": n_abnormal, "n_monitor": n_monitor,
-                "n_son": n_son, "n_vane": n_vane, "n_pruned": n_pruned,
+                "n_son": n_son, "n_index": n_index, "n_index_backfill": n_index_backfill,
+                "n_pruned": n_pruned,
             })
         except Exception as exc:  # noqa: BLE001 —— 采集异常需如实返回前端
             self._send_json({"ok": False, "error": str(exc)}, 500)

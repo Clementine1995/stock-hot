@@ -27,7 +27,6 @@ _MONITOR_PATH = "/api/a-share/special-data/abnormal-monitor-list"
 _LIMIT_UP_POOL_PATH = "/api/a-share/special-data/limit-up-pool"
 _LIMIT_DOWN_POOL_PATH = "/api/a-share/special-data/limit-down-pool"
 _LIMIT_BREAK_POOL_PATH = "/api/a-share/special-data/limit-break-pool"
-_HOT_STOCK_LIST_PATH = "/api/a-share/special-data/hot-stock-list"
 
 
 def _date_to_ms(date_str: str) -> int:
@@ -120,32 +119,6 @@ class ThsCollector:
                 break
             page += 1
         return {"state": state, "items": items}
-
-    def fetch_hot_stock_list(self, limit: int = 30) -> list[dict]:
-        """拉取同花顺热股榜单（近期强势/热门个股）。
-
-        返回按热度排名升序的个股列表，每项：
-            {"code","name","rank","heat","rank_change"}
-        heat 为热度值原始字符串，rank_change 为排名变化（正=上升）。
-        """
-        payload = self._get(_HOT_STOCK_LIST_PATH, {"period": "day", "limit": limit})
-        if payload.get("code") != 0:
-            raise RuntimeError(
-                f"hot-stock-list 返回错误: code={payload.get('code')} message={payload.get('message')}"
-            )
-        items = (payload.get("data") or {}).get("item") or []
-        result = []
-        for it in items:
-            thscode = it.get("thscode") or ""
-            code = thscode.split(".")[0] if "." in thscode else it.get("ticker")
-            result.append({
-                "code": code,
-                "name": it.get("name"),
-                "rank": it.get("rank"),
-                "heat": it.get("heat"),
-                "rank_change": it.get("rank_change"),
-            })
-        return result
 
     def fetch_limit_stats(self, date_str: str) -> dict:
         """拉取指定交易日的涨停/跌停/炸板统计与封板率。
