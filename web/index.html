@@ -287,6 +287,27 @@
   .pool-stock .sval.up { color: var(--up); }
   .pool-stock .sval.down { color: var(--down); }
 
+  /* 区间涨幅排行榜 */
+  .range-note { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .range-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .range-tab { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 16px; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); }
+  .range-tab.active { background: var(--up); color: #fff; border-color: var(--up); }
+  .range-panel { display: none; }
+  .range-panel.active { display: block; }
+  .range-head { display: flex; align-items: center; gap: 10px; padding: 0 10px 8px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .range-head .range-name, .range-head .range-pct, .range-head .range-chg { font-weight: 400; color: var(--muted); }
+  .range-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px dashed #f0ede6; font-size: 13px; }
+  .range-item:last-child { border-bottom: none; }
+  .range-rank { flex-shrink: 0; width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 11px; font-weight: 700; border-radius: 6px; background: #f0ede6; color: var(--muted); }
+  .range-item:nth-child(-n+3) .range-rank { background: var(--up); color: #fff; }
+  .range-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .range-code { color: var(--muted); font-size: 10px; font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .range-pct { flex-shrink: 0; width: 80px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .range-chg { flex-shrink: 0; width: 72px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .range-pct.up, .range-chg.up { color: var(--up); }
+  .range-pct.down, .range-chg.down { color: var(--down); }
+  .range-pct.flat, .range-chg.flat { color: var(--muted); }
+
   /* 近10日高频板块 —— 桌面专业榜单 */
   .freq-board {
     background: var(--card); border: 1px solid var(--line); border-radius: 10px;
@@ -479,6 +500,14 @@
     /* 票池：单列铺满 */
     .pool-grid { grid-template-columns: 1fr; }
 
+    /* 区间涨幅：tab 等宽、涨幅列收紧 */
+    .range-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .range-tab { flex-shrink: 0; white-space: nowrap; padding: 5px 12px; font-size: 12px; }
+    .range-item { gap: 6px; padding: 7px 6px; }
+    .range-pct { width: 66px; font-size: 12px; }
+    .range-chg { width: 60px; font-size: 12px; }
+    .range-code { display: none; }
+
     /* 卡片内边距收紧 */
     .mood-card { padding: 14px 14px; }
     .temp-big { font-size: 44px; }
@@ -486,10 +515,14 @@
     /* 大盘：四大指数两列、状态横幅换行 */
     .market-card { padding: 14px 14px; }
     .idx-grid { grid-template-columns: repeat(2, 1fr); }
-    .us-grid { grid-template-columns: repeat(3, 1fr); }
-    .us-card { padding: 10px 10px; }
-    .us-last { font-size: 15px; }
     .market-status .sh-now { text-align: left; }
+
+    /* 美股：单列横向布局（名称左、现价+涨跌幅右），避免长数字挤在一起 */
+    .us-grid { grid-template-columns: 1fr; }
+    .us-card { display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; }
+    .us-name { flex: 1; min-width: 0; margin-bottom: 0; }
+    .us-last { font-size: 16px; }
+    .us-chg { margin-top: 0; flex-shrink: 0; }
 
     /* 底部详情：纵向排列，时间轴满宽 */
     footer#detail { flex-direction: column; gap: 10px; padding: 10px 12px 14px; }
@@ -505,7 +538,7 @@
     <button class="tab active" data-tab="market">大盘</button>
     <button class="tab" data-tab="wheel">题材轮动</button>
     <button class="tab" data-tab="mood">情绪温度</button>
-    <button class="tab" data-tab="stock">核心票池</button>
+    <button class="tab" data-tab="stock">区间涨幅</button>
   </nav>
   <div class="actions">
     <span id="status" class="status">加载中…</span>
@@ -638,7 +671,7 @@ document.getElementById('daily-toggle').addEventListener('click', function () {
 function renderAll() {
   renderWheel();
   renderMood();
-  renderStockPool();
+  renderRangeRank();
   renderFreq();
   renderSon();
   renderMarket();
@@ -1025,39 +1058,53 @@ function fmtAmt(n) {
   return String(v);
 }
 
-function renderStockPool() {
+function renderRangeRank() {
   const sec = document.getElementById('tab-stock');
-  const pool = DATA.stock_pool;
-  if (!pool || !pool.plates || !pool.plates.length) {
-    sec.innerHTML = '<div class="empty-tip">暂无成分股数据，点右上角「刷新数据」采集</div>';
+  const R = DATA.range_rank;
+  if (!R || !R.periods || !R.periods.length) {
+    sec.innerHTML = '<div class="empty-tip">暂无区间涨幅数据，点右上角「刷新数据」采集</div>';
     return;
   }
-  let html = '<div class="pool-note">数据截至 ' + pool.date + ' · ' + pool.plates.length + ' 个走强板块 · 每板块领涨/中军各 top5</div>';
-  html += '<div class="pool-grid">';
-  pool.plates.forEach(function (p) {
-    html += '<div class="pool-card"><div class="pool-head">' + p.name +
-      '<span class="cnt">' + (p.leaders.length + p.generals.length) + ' 只</span></div>';
-    html += '<div class="pool-sec"><div class="pool-sec-title lead">领涨</div>';
-    p.leaders.forEach(function (s) {
-      const c = Number(s.change_pct) || 0;
-      const cls = c > 0 ? 'up' : (c < 0 ? 'down' : '');
-      const board = s.board ? '<span class="stag">' + s.board + '</span>' : '';
-      html += '<div class="pool-stock"><span class="scode">' + s.code + '</span>' +
-        '<span class="sname">' + s.name + '</span>' + board +
-        '<span class="sval ' + cls + '">' + (c > 0 ? '+' : '') + c + '%</span></div>';
-    });
-    html += '</div>';
-    html += '<div class="pool-sec"><div class="pool-sec-title gen">中军</div>';
-    p.generals.forEach(function (s) {
-      html += '<div class="pool-stock"><span class="scode">' + s.code + '</span>' +
-        '<span class="sname">' + s.name + '</span>' +
-        '<span class="sval">' + fmtAmt(s.turnover) + '</span></div>';
-    });
-    html += '</div>';
-    html += '</div>';
+  const periods = R.periods;
+  const pct = function (v) {
+    if (v === null || v === undefined) return '—';
+    const n = Number(v);
+    if (!isFinite(n)) return '—';
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  };
+  const cls = function (v) { const n = Number(v) || 0; return n > 0 ? 'up' : (n < 0 ? 'down' : 'flat'); };
+
+  let html = '<div class="range-note">数据截至 ' + (R.date || '') + ' · 已剔除 ST / 北交所 / 次新 · 各区间 top30</div>';
+  html += '<div class="range-tabs">';
+  periods.forEach(function (p, i) {
+    html += '<button class="range-tab' + (i === 0 ? ' active' : '') + '" data-range-tab="' + i + '">' + p.label + '</button>';
   });
   html += '</div>';
+
+  periods.forEach(function (p, i) {
+    html += '<div class="range-panel' + (i === 0 ? ' active' : '') + '" data-range-panel="' + i + '">' +
+      '<div class="range-head"><span></span><span class="range-name">股票</span><span class="range-pct">区间涨幅</span><span class="range-chg">当日</span></div>';
+    p.stocks.forEach(function (s, j) {
+      html += '<div class="range-item">' +
+        '<span class="range-rank">' + (j + 1) + '</span>' +
+        '<span class="range-name">' + (s.name || '') + '<span class="range-code">' + (s.code || '') + '</span></span>' +
+        '<span class="range-pct ' + cls(s.range_pct) + '">' + pct(s.range_pct) + '</span>' +
+        '<span class="range-chg ' + cls(s.chg) + '">' + pct(s.chg) + '</span>' +
+        '</div>';
+    });
+    html += '</div>';
+  });
   sec.innerHTML = html;
+
+  sec.querySelectorAll('.range-tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      const idx = tab.getAttribute('data-range-tab');
+      sec.querySelectorAll('.range-tab').forEach(function (t) { t.classList.toggle('active', t === tab); });
+      sec.querySelectorAll('.range-panel').forEach(function (panel) {
+        panel.classList.toggle('active', panel.getAttribute('data-range-panel') === idx);
+      });
+    });
+  });
 }
 
 function renderPlateTrend(name) {
@@ -1366,21 +1413,6 @@ function renderMarket() {
     (sh ? '<span class="sh-now"><div class="px">' + Number(sh.last).toFixed(2) + '</div><div class="chg ' + chgCls(sh.change_pct) + '">' + pct(sh.change_pct) + '</div></span>' : '') +
     '</div></div>';
 
-  // 美股（外盘参考，隔夜数据影响 A 股开盘）
-  const us = M.us;
-  if (us && us.indexes && us.indexes.length) {
-    html += '<div class="market-card"><h2>美股<span class="sub">隔夜 · 最新交易日 ' + (us.latest_date || '') + '</span></h2>' +
-      '<div class="us-grid">' +
-      us.indexes.map(function (i) {
-        return '<div class="us-card"><div class="us-name">' + i.name + '</div>' +
-          '<div class="us-last">' + Number(i.last).toFixed(2) + '</div>' +
-          '<div class="us-chg ' + chgCls(i.change_pct) + '">' + pct(i.change_pct) + '</div></div>';
-      }).join('') +
-      '</div>' +
-      (us.hint ? '<div class="us-hint">' + us.hint + '</div>' : '') +
-      '</div>';
-  }
-
   // 四大指数
   html += '<div class="market-card"><h2>四大指数<span class="sub">' + M.date + '</span></h2><div class="idx-grid">' +
     M.indexes.map(function (i) {
@@ -1421,6 +1453,21 @@ function renderMarket() {
       M.sh_series.map(function (s) { return { d: s.date, v: s.close }; }),
       { color: '#e03131', axisFmt: function (v) { return v.toFixed(0); }, valFmt: function (v) { return v.toFixed(0); }, extraLines: extraLines }
     ) + '</div></div>';
+
+  // 美股（外盘参考，隔夜数据影响 A 股开盘，放最后）
+  const us = M.us;
+  if (us && us.indexes && us.indexes.length) {
+    html += '<div class="market-card"><h2>美股<span class="sub">隔夜 · 最新交易日 ' + (us.latest_date || '') + '</span></h2>' +
+      '<div class="us-grid">' +
+      us.indexes.map(function (i) {
+        return '<div class="us-card"><div class="us-name">' + i.name + '</div>' +
+          '<div class="us-last">' + Number(i.last).toFixed(2) + '</div>' +
+          '<div class="us-chg ' + chgCls(i.change_pct) + '">' + pct(i.change_pct) + '</div></div>';
+      }).join('') +
+      '</div>' +
+      (us.hint ? '<div class="us-hint">' + us.hint + '</div>' : '') +
+      '</div>';
+  }
 
   sec.innerHTML = html;
 }

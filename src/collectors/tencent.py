@@ -19,6 +19,8 @@ _US_INDEXES = [
 
 _QUOTE_URL = "https://qt.gtimg.cn/q="
 _KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get"
+_A_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+_A_RANK_URL = "https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList"
 
 
 def _http_get(url: str, timeout: float) -> bytes:
@@ -35,6 +37,16 @@ def _to_float(value, default=None):
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+def _code_symbol(code):
+    """把股票代码规范为腾讯 sh/sz 前缀格式（北交所 bj 原样返回）。"""
+    c = str(code or "")
+    if c.startswith(("sh", "sz", "bj")):
+        return c
+    if c.startswith(("6", "9")):
+        return "sh" + c
+    return "sz" + c
 
 
 def fetch_us_index_latest(timeout: float = 15.0) -> list[dict]:
@@ -82,6 +94,99 @@ def fetch_us_index_kline(code: str, days: int = 12, timeout: float = 15.0) -> li
             continue
         result.append({"date": row[0], "close": close})
     return result
+
+
+def fetch_a_stock_change_pct(code: str, date: str, timeout: float = 10.0):
+    """回查 A 股在指定交易日的收盘涨跌幅（腾讯历史日 K，前复权）。
+
+    code 为 6 位数字股票代码；date 为 YYYY-MM-DD。
+    返回涨跌幅百分比数值（如 9.99 表示 +9.99%），查不到返回 None。
+    用于补开盘啦「严重异动」接口 flag=1 记录缺失的当日涨幅。
+    """
+    from datetime import datetime, timedelta
+
+    if not code or len(str(code)) != 6:
+        return None
+    symbol = _code_symbol(code)
+    beg = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=20)).strftime("%Y-%m-%d")
+    url = _A_KLINE_URL + "?param=" + symbol + ",day," + beg + "," + date + ",30,qfq"
+    payload = json.loads(_http_get(url, timeout).decode("utf-8"))
+    data = (payload.get("data") or {}).get(symbol) or {}
+    klines = data.get("day") or data.get("qfqday") or []
+    # 腾讯日 K 每行 [日期, 开, 收, 高, 低, 量]，取「日期 → 收盘价」升序序列
+    closes = [(row[0], _to_float(row[2])) for row in klines if len(row) >= 3]
+    target_idx = None
+    for i, (d, _c) in enumerate(closes):
+        if d == date:
+            target_idx = i
+            break
+    if target_idx is None or target_idx == 0:
+        return None
+    prev_close = closes[target_idx - 1][1]
+    cur_close = closes[target_idx][1]
+    if prev_close is None or cur_close is None or prev_close == 0:
+        return None
+    return round((cur_close - prev_close) / prev_close * 100, 2)
+
+
+def fetch_a_stock_rank(timeout: float = 20.0) -> list[dict]:
+    """翻页拉取全市场沪深 A 股排行榜（腾讯 getBoardRankList，board_code=aStock）。
+
+    返回 [{code,name,chg,chg5,chg10,chg20,chg60,last}, ...]，code 带 sh/sz 前缀。
+    其中 chg5/chg10/chg20/chg60 为腾讯口径的「近 N 个交易日」区间涨跌幅。
+    board_code=aStock 已排除北交所；ST 股由调用方按 name 过滤。
+    """
+    result = []
+    offset = 0
+    while True:
+        url = (_A_RANK_URL + "?board_code=aStock&sort_type=price&direct=down&offset="
+               + str(offset) + "&count=100")
+        payload = json.loads(_http_get(url, timeout).decode("utf-8", errors="replace"))
+        data = payload.get("data") or {}
+        rows = data.get("rank_list") or []
+        if not rows:
+            break
+        for r in rows:
+            result.append({
+                "code": r.get("code"),
+                "name": r.get("name"),
+                "chg": _to_float(r.get("zdf")),
+                "chg5": _to_float(r.get("zdf_d5")),
+                "chg10": _to_float(r.get("zdf_d10")),
+                "chg20": _to_float(r.get("zdf_d20")),
+                "chg60": _to_float(r.get("zdf_d60")),
+                "last": _to_float(r.get("zxj")),
+            })
+        offset += len(rows)
+        total = data.get("total") or 0
+        if total and offset >= total:
+            break
+    return result
+
+
+def fetch_a_stock_kline(code: str, days: int = 60, timeout: float = 10.0) -> list[dict]:
+    """返回 A 股近 days 个交易日的收盘序列 [{date, close}]（升序，前复权）。
+
+    不足 days 条（次新/停牌/无效代码）返回实际条数，调用方据此判断次新。
+    """
+    from datetime import datetime, timedelta
+
+    symbol = _code_symbol(code)
+    end = datetime.now().strftime("%Y-%m-%d")
+    beg = (datetime.now() - timedelta(days=days * 2 + 10)).strftime("%Y-%m-%d")
+    url = _A_KLINE_URL + "?param=" + symbol + ",day," + beg + "," + end + "," + str(days + 10) + ",qfq"
+    payload = json.loads(_http_get(url, timeout).decode("utf-8"))
+    data = (payload.get("data") or {}).get(symbol) or {}
+    klines = data.get("day") or data.get("qfqday") or []
+    result = []
+    for row in klines:
+        if len(row) < 3:
+            continue
+        close = _to_float(row[2])
+        if close is None:
+            continue
+        result.append({"date": row[0], "close": close})
+    return result[-days:]
 
 
 def fetch_us_market(timeout: float = 15.0) -> dict:

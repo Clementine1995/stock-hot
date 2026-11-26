@@ -1,0 +1,97 @@
+"""区间涨幅排行榜指标层（纯函数，不碰真实接口）。
+
+数据源为腾讯「全市场排行榜」（getBoardRankList，含 5/10/20/60 日区间涨跌幅字段），
+其中 30 日涨跌幅由历史日 K 补算（腾讯排行榜无 30 日字段）。
+
+口径：腾讯的 zdf_d5/d10/d20 为「近 N 个交易日」涨跌幅（用 N 个交易日前收盘价算），
+30 日沿用同一口径（用 30 个交易日前收盘价算）。
+"""
+
+# 展示区间：天数 → 标签
+_DAYS = [
+    (5, "近5日"),
+    (10, "近10日"),
+    (20, "近20日"),
+    (30, "近30日"),
+]
+
+# 腾讯排行榜字段 → 区间天数映射（30 日无字段，由历史 K 线补算）
+_FIELD_BY_DAYS = {5: "chg5", 10: "chg10", 20: "chg20", 60: "chg60"}
+
+# 次新判断阈值：历史日 K 不足该交易日数视为次新（约 3 个月）
+MIN_LIST_DAYS = 60
+
+
+def is_eligible_rank_stock(item: dict) -> bool:
+    """过滤 ST/*ST 风险警示股与北交所（board_code=aStock 已排除北交所，双保险按 code 前缀）。"""
+    name = item.get("name") or ""
+    code = item.get("code") or ""
+    if "ST" in name.upper():
+        return False
+    if not code.startswith(("sh", "sz")):
+        return False
+    return True
+
+
+def filter_rank(rank: list[dict]) -> list[dict]:
+    """过滤 ST/北交所，返回可用股票列表（保持原序）。"""
+    return [r for r in rank if is_eligible_rank_stock(r)]
+
+
+def pick_candidates(rank: list[dict], top_n: int = 30, factor: int = 3) -> list[str]:
+    """确定候选池：5/10/20/60 日各前 top_n*factor 名的 code 并集。
+
+    候选池用于查历史 K 线补算 30 日涨幅与判断次新，覆盖可能进入 30 日榜的股票。
+    """
+    codes: set[str] = set()
+    for field in _FIELD_BY_DAYS.values():
+        ranked = sorted(
+            (r for r in rank if r.get(field) is not None),
+            key=lambda r: r[field],
+            reverse=True,
+        )
+        for r in ranked[: top_n * factor]:
+            codes.add(r["code"])
+    return list(codes)
+
+
+def build_periods(rank: list[dict], chg30_map: dict, top_n: int = 30) -> list[dict]:
+    """构建 5/10/20/30 日四个区间的前 top_n。
+
+    rank 为已过滤 ST/北交所/次新的股票列表；chg30_map 为 {code: 30日涨幅}。
+    返回 [{days, label, stocks:[{code,name,range_pct,chg}]}]。
+    """
+    periods = []
+    for days, label in _DAYS:
+        field = _FIELD_BY_DAYS.get(days)
+        stocks = []
+        for r in rank:
+            if days == 30:
+                range_pct = chg30_map.get(r["code"])
+            else:
+                range_pct = r.get(field)
+            if range_pct is None:
+                continue
+            stocks.append({
+                "code": r["code"],
+                "name": r["name"],
+                "range_pct": range_pct,
+                "chg": r.get("chg"),
+            })
+        stocks.sort(key=lambda s: s["range_pct"], reverse=True)
+        periods.append({"days": days, "label": label, "stocks": stocks[:top_n]})
+    return periods
+
+
+def chg30_from_kline(closes: list[dict], days: int = 30):
+    """从收盘序列算「近 days 个交易日」涨跌幅；序列不足 days+1 条返回 None。
+
+    closes 为 [{date, close}] 升序。
+    """
+    if len(closes) < days + 1:
+        return None
+    prev = closes[-days - 1]["close"]
+    cur = closes[-1]["close"]
+    if not prev or not cur:
+        return None
+    return round((cur - prev) / prev * 100, 2)

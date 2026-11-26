@@ -340,3 +340,33 @@ def load_us_market() -> dict | None:
     if not path.exists():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def range_rank_path() -> Path:
+    """返回区间涨幅排行快照文件路径（单文件，覆盖式）。"""
+    return DATA_DIR / "range-rank.json"
+
+
+def save_range_rank(data: dict) -> Path:
+    """把区间涨幅排行（5/10/20/30 日各前 30）落成单文件 JSON（覆盖式），返回文件路径。
+
+    data 为 {"date", "periods":[{days,label,stocks:[{code,name,range_pct,chg}]}]}。
+    排行是「当前」快照，每次刷新直接重建，无需按交易日累积，故用单文件覆盖。
+    """
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    snapshot = dict(data)
+    snapshot["collected_at"] = datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds")
+    path = range_rank_path()
+    path.write_text(
+        json.dumps(snapshot, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return path
+
+
+def load_range_rank() -> dict | None:
+    """读取区间涨幅排行快照；文件不存在时返回 None。"""
+    path = range_rank_path()
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))

@@ -103,6 +103,19 @@ def _row_get(row: list, index: int):
     return row[index] if index < len(row) else None
 
 
+def _is_eligible_abnormal_stock(code, name) -> bool:
+    """判断是否保留为严重异动标的：排除 ST/*ST 风险警示股与转债等非 A 股。
+
+    仅保留沪深主板（60/00 开头）、创业板（30）、科创板（68）；转债（110/113/123 等）
+    与北交所（4/8/92 开头）等非标准 A 股一律剔除。
+    """
+    if name and "ST" in str(name).upper():
+        return False
+    if not str(code).startswith(("60", "68", "00", "30")):
+        return False
+    return True
+
+
 class KaipanlaCollector(Collector):
     """开盘啦匿名接口采集器。"""
 
@@ -458,7 +471,11 @@ class KaipanlaCollector(Collector):
         by_code: dict[str, dict] = {}
         for row in rows:
             code = _row_get(row, 0)
+            name = _row_get(row, 1)
             if not code:
+                continue
+            # 过滤 ST/*ST 风险警示股，以及转债等非 A 股（仅保留沪/深主板与创业板/科创板）
+            if not _is_eligible_abnormal_stock(code, name):
                 continue
             flag = _row_get(row, 2)
             change_pct = _row_get(row, 4)
@@ -466,7 +483,7 @@ class KaipanlaCollector(Collector):
                 change_pct = None  # flag=1 记录的涨幅字段未填充，视为缺失
             item = {
                 "code": code,
-                "name": _row_get(row, 1),
+                "name": name,
                 "flag": flag,
                 "reason": _row_get(row, 3),
                 "change_pct": change_pct,
@@ -483,6 +500,14 @@ class KaipanlaCollector(Collector):
             if prev is None or flag == 0:
                 by_code[code] = item
         abnormal = list(by_code.values())
+        # flag=1（涨幅缺失）的股票用腾讯历史日 K 回查真实收盘涨幅（失败保持 None）
+        for item in abnormal:
+            if item["change_pct"] is None:
+                try:
+                    from src.collectors.tencent import fetch_a_stock_change_pct
+                    item["change_pct"] = fetch_a_stock_change_pct(item["code"], date)
+                except Exception:  # noqa: BLE001 —— 回查失败不阻断，涨幅保持 None
+                    pass
         return {"date": date, "total": total, "abnormal": abnormal}
 
     def fetch_limit_up_causes(self) -> dict:

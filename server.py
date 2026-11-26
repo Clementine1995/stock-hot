@@ -14,17 +14,25 @@
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from src.collectors.kaipanla import KaipanlaCollector
-from src.collectors.tencent import fetch_us_market
+from src.collectors.tencent import fetch_a_stock_kline, fetch_a_stock_rank, fetch_us_market
 from src.collectors.ths import ThsCollector, load_ths_api_key
 from src.indicators.frequency import count_strong_rank_days
 from src.indicators.market import build_market_data, build_us_analysis
 from src.indicators.mood import mood_temperature
+from src.indicators.range_rank import (
+    MIN_LIST_DAYS,
+    build_periods,
+    chg30_from_kline,
+    filter_rank,
+    pick_candidates,
+)
 from src.indicators.stocks import collect_son_plates, collect_strong_stocks, pick_generals, pick_leaders
 from src.llm.review import generate_review, load_review
 from src.render.mood import build_mood_series
@@ -38,17 +46,19 @@ from src.storage.store import (
     load_all_snapshots,
     load_all_son_plates,
     load_all_stocks,
+    load_range_rank,
+    load_us_market,
     prune_snapshots,
     save_abnormal,
     save_index,
     save_ladder,
     save_limit_performance,
     save_monitor,
+    save_range_rank,
     save_snapshot,
     save_son_plates,
     save_stocks,
     save_us_market,
-    load_us_market,
 )
 
 _SHANGHAI_TZ = timezone(timedelta(hours=8))
@@ -138,6 +148,7 @@ def build_web_data() -> dict:
         "performance": latest_performance,
         "market": market,
         "stock_pool": build_stock_pool(),
+        "range_rank": load_range_rank(),
         "plate_frequency": count_strong_rank_days(snapshots, window=10, top_n=15),
     }
 
@@ -168,6 +179,46 @@ def build_stock_pool() -> dict:
 
     pool.sort(key=plate_turnover, reverse=True)
     return {"date": latest["date"], "plates": pool}
+
+
+def collect_range_rank(timeout: float = 30.0) -> dict:
+    """采集全市场区间涨幅排行榜（5/10/20/30 日各前 30）。
+
+    数据源：腾讯 getBoardRankList（含 5/10/20/60 日字段，30 日无字段）
+    + 历史日 K 补算 30 日涨幅。过滤 ST/北交所/次新（历史 K 线不足 MIN_LIST_DAYS 条）。
+    返回 {"date", "periods":[{days,label,stocks:[{code,name,range_pct,chg}]}]}。
+    """
+    rank = filter_rank(fetch_a_stock_rank(timeout=timeout))
+    if not rank:
+        return {"date": None, "periods": []}
+
+    candidates = pick_candidates(rank)
+    chg30_map: dict[str, float] = {}
+    kline_cache: dict[str, list] = {}
+    latest_date = None
+
+    def _fetch(code):
+        try:
+            return code, fetch_a_stock_kline(code, days=MIN_LIST_DAYS, timeout=10.0)
+        except Exception:  # noqa: BLE001 —— 单只股票 K 线失败不阻断整体
+            return code, []
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(_fetch, candidates))
+    for code, closes in results:
+        kline_cache[code] = closes
+        if closes and latest_date is None:
+            latest_date = closes[-1]["date"]
+        if len(closes) >= MIN_LIST_DAYS:
+            chg30 = chg30_from_kline(closes, days=30)
+            if chg30 is not None:
+                chg30_map[code] = chg30
+
+    # 剔除次新（历史 K 线不足 MIN_LIST_DAYS 条）；候选池外的股票默认保留（不进前 30 榜单）
+    new_codes = {code for code, closes in kline_cache.items() if len(closes) < MIN_LIST_DAYS}
+    kept = [r for r in rank if r["code"] not in new_codes]
+    periods = build_periods(kept, chg30_map)
+    return {"date": latest_date, "periods": periods}
 
 
 def _prev_trading_day(date_str: str) -> str | None:
@@ -471,6 +522,15 @@ class Handler(BaseHTTPRequestHandler):
                     n_us = len(us_market["indexes"])
             except Exception as exc:  # noqa: BLE001 —— 美股接口异常不阻断板块/情绪刷新
                 print(f"[us] 美股采集失败（不影响刷新）: {exc}")
+            # 区间涨幅排行榜（腾讯）：翻页全量 + 候选池并发补算30日，失败不阻塞
+            n_range = 0
+            try:
+                range_rank = collect_range_rank()
+                if range_rank.get("periods"):
+                    save_range_rank(range_rank)
+                    n_range = len(range_rank["periods"])
+            except Exception as exc:  # noqa: BLE001 —— 区间涨幅采集异常不阻断核心刷新
+                print(f"[range] 区间涨幅排行采集失败（不影响刷新）: {exc}")
             # 磁盘快照裁剪：只保留最近 15 个交易日，避免无限累加
             n_pruned = prune_snapshots()
             self._send_json({
@@ -478,7 +538,7 @@ class Handler(BaseHTTPRequestHandler):
                 "n_plates": len(plates), "n_stocks": len(stocks),
                 "n_ladder": n_ladder, "n_abnormal": n_abnormal, "n_monitor": n_monitor,
                 "n_son": n_son, "n_index": n_index, "n_index_backfill": n_index_backfill,
-                "n_us": n_us, "n_pruned": n_pruned,
+                "n_us": n_us, "n_range": n_range, "n_pruned": n_pruned,
             })
         except Exception as exc:  # noqa: BLE001 —— 采集异常需如实返回前端
             self._send_json({"ok": False, "error": str(exc)}, 500)
