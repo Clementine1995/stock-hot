@@ -196,6 +196,32 @@
   .ps-item.pressure .k { color: var(--up); }
   .ps-item.support .k { color: var(--down); }
 
+  /* 状态信号标签 */
+  .status-detail { flex: 1; min-width: 200px; }
+  .status-signals { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .signal-tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 5px; color: #fff; }
+  .signal-tag.good { background: var(--up); }
+  .signal-tag.bad { background: var(--down); }
+  .signal-tag.warn { background: #f08c00; }
+
+  /* 成交额风格标签 */
+  .turnover-style { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 6px; }
+  .turnover-style.trend { background: #fdecec; color: var(--up); border: 1px solid #f3c2c2; }
+  .turnover-style.neutral { background: #f4f2ee; color: var(--muted); border: 1px solid var(--line); }
+  .turnover-style.speculative { background: #e8f6f0; color: var(--down); border: 1px solid #b8e0d0; }
+
+  /* 美股 */
+  .us-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .us-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #fff; }
+  .us-name { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .us-last { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .us-chg { font-size: 13px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .us-chg.up { color: var(--up); }
+  .us-chg.down { color: var(--down); }
+  .us-chg.flat { color: var(--muted); }
+  .us-hint { margin-top: 12px; padding: 10px 12px; border-radius: 6px; font-size: 13px; background: #f7f5f0; color: var(--text); line-height: 1.6; }
+  .us-hint b { color: var(--up); }
+
   /* 连板梯队 */
   .ladder-rung { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px dashed #f0ede6; }
   .ladder-rung:last-child { border-bottom: none; }
@@ -460,6 +486,9 @@
     /* 大盘：四大指数两列、状态横幅换行 */
     .market-card { padding: 14px 14px; }
     .idx-grid { grid-template-columns: repeat(2, 1fr); }
+    .us-grid { grid-template-columns: repeat(3, 1fr); }
+    .us-card { padding: 10px 10px; }
+    .us-last { font-size: 15px; }
     .market-status .sh-now { text-align: left; }
 
     /* 底部详情：纵向排列，时间轴满宽 */
@@ -473,10 +502,10 @@
 <header class="topbar">
   <div class="brand"><span class="dot">●</span> stock-hot<span class="sub">A股金融热点</span></div>
   <nav class="tabs">
-    <button class="tab active" data-tab="wheel">题材轮动</button>
+    <button class="tab active" data-tab="market">大盘</button>
+    <button class="tab" data-tab="wheel">题材轮动</button>
     <button class="tab" data-tab="mood">情绪温度</button>
     <button class="tab" data-tab="stock">核心票池</button>
-    <button class="tab" data-tab="market">大盘</button>
   </nav>
   <div class="actions">
     <span id="status" class="status">加载中…</span>
@@ -484,7 +513,7 @@
   </div>
 </header>
 
-<section id="tab-wheel" class="tab-panel active">
+<section id="tab-wheel" class="tab-panel">
   <div id="freq-board" style="margin-top:4px"></div>
   <div id="son-board"></div>
   <div class="daily-collapse">
@@ -513,7 +542,7 @@
 
 <section id="tab-mood" class="tab-panel"><div class="empty-tip">加载中…</div></section>
 <section id="tab-stock" class="tab-panel"><div class="empty-tip">加载中…</div></section>
-<section id="tab-market" class="tab-panel"><div class="empty-tip">加载中…</div></section>
+<section id="tab-market" class="tab-panel active"><div class="empty-tip">加载中…</div></section>
 
 <footer id="detail">
   <div id="detail-panel"></div>
@@ -1318,13 +1347,39 @@ function renderMarket() {
 
   const statusCls = M.status === '上升' ? 'up' : (M.status === '下降' ? 'down' : 'flat');
   const sh = M.indexes.filter(function (i) { return i.code === 'SH000001'; })[0] || M.indexes[0];
+  const signalCls = function (s) {
+    if (s.indexOf('止跌') >= 0 || s.indexOf('转涨') >= 0 || s.indexOf('连涨') >= 0 || s.indexOf('延续') >= 0) return 'good';
+    if (s.indexOf('跌破') >= 0 || s.indexOf('下降中继') >= 0 || s.indexOf('连跌') >= 0 || s.indexOf('跟跌') >= 0) return 'bad';
+    return 'warn';
+  };
+  const signals = M.signals || [];
 
-  // 状态横幅
+  // 状态横幅（主状态 + 精细化信号）
   let html = '<div class="market-card"><div class="market-status">' +
     '<span class="status-badge ' + statusCls + '">' + M.status + '</span>' +
-    '<span class="status-reason">' + (M.status_reason || '') + '</span>' +
+    '<div class="status-detail">' +
+      '<div class="status-reason">' + (M.status_reason || '') + '</div>' +
+      (signals.length ? '<div class="status-signals">' + signals.map(function (s) {
+        return '<span class="signal-tag ' + signalCls(s) + '">' + s + '</span>';
+      }).join('') + '</div>' : '') +
+    '</div>' +
     (sh ? '<span class="sh-now"><div class="px">' + Number(sh.last).toFixed(2) + '</div><div class="chg ' + chgCls(sh.change_pct) + '">' + pct(sh.change_pct) + '</div></span>' : '') +
     '</div></div>';
+
+  // 美股（外盘参考，隔夜数据影响 A 股开盘）
+  const us = M.us;
+  if (us && us.indexes && us.indexes.length) {
+    html += '<div class="market-card"><h2>美股<span class="sub">隔夜 · 最新交易日 ' + (us.latest_date || '') + '</span></h2>' +
+      '<div class="us-grid">' +
+      us.indexes.map(function (i) {
+        return '<div class="us-card"><div class="us-name">' + i.name + '</div>' +
+          '<div class="us-last">' + Number(i.last).toFixed(2) + '</div>' +
+          '<div class="us-chg ' + chgCls(i.change_pct) + '">' + pct(i.change_pct) + '</div></div>';
+      }).join('') +
+      '</div>' +
+      (us.hint ? '<div class="us-hint">' + us.hint + '</div>' : '') +
+      '</div>';
+  }
 
   // 四大指数
   html += '<div class="market-card"><h2>四大指数<span class="sub">' + M.date + '</span></h2><div class="idx-grid">' +
@@ -1343,6 +1398,7 @@ function renderMarket() {
   html += '<div class="market-card"><h2>两市成交额<span class="sub">上证 + 深证</span></h2>' +
     '<div class="turnover-summary">' +
       '<span class="turnover-now">' + amtYi(to) + '</span>' +
+      (M.turnover_style ? '<span class="turnover-style ' + (M.turnover_level || 'neutral') + '">' + M.turnover_style + '</span>' : '') +
       (delta !== null ? '<span class="turnover-delta ' + chgCls(delta) + '">较昨日 ' + (delta > 0 ? '+' : '') + amtYi(delta) + (deltaPct !== null ? '（' + (deltaPct > 0 ? '+' : '') + deltaPct.toFixed(1) + '%）' : '') + '</span>' : '') +
       '<span class="turnover-prev">昨日 ' + amtYi(tp) + '</span>' +
     '</div>' +

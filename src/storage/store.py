@@ -310,3 +310,33 @@ def load_all_indexes() -> list[dict]:
         snapshots.append(json.loads(path.read_text(encoding="utf-8")))
     snapshots.sort(key=lambda s: s["date"])
     return snapshots
+
+
+def us_market_path() -> Path:
+    """返回美股快照文件路径（单文件，覆盖式）。"""
+    return DATA_DIR / "us-market.json"
+
+
+def save_us_market(data: dict) -> Path:
+    """把美股三大指数快照 + 历史序列落成单文件 JSON（覆盖式），返回文件路径。
+
+    data 为 {"indexes":[...], "series":{code:[{date,close},...]}}。美股历史序列
+    每次刷新直接从腾讯接口拉全量，无需按交易日累积，故用单文件覆盖。
+    """
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    snapshot = dict(data)
+    snapshot["collected_at"] = datetime.now(_SHANGHAI_TZ).isoformat(timespec="seconds")
+    path = us_market_path()
+    path.write_text(
+        json.dumps(snapshot, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return path
+
+
+def load_us_market() -> dict | None:
+    """读取美股快照；文件不存在时返回 None。"""
+    path = us_market_path()
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))

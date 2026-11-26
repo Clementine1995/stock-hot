@@ -20,9 +20,10 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from src.collectors.kaipanla import KaipanlaCollector
+from src.collectors.tencent import fetch_us_market
 from src.collectors.ths import ThsCollector, load_ths_api_key
 from src.indicators.frequency import count_strong_rank_days
-from src.indicators.market import build_market_data
+from src.indicators.market import build_market_data, build_us_analysis
 from src.indicators.mood import mood_temperature
 from src.indicators.stocks import collect_son_plates, collect_strong_stocks, pick_generals, pick_leaders
 from src.llm.review import generate_review, load_review
@@ -46,6 +47,8 @@ from src.storage.store import (
     save_snapshot,
     save_son_plates,
     save_stocks,
+    save_us_market,
+    load_us_market,
 )
 
 _SHANGHAI_TZ = timezone(timedelta(hours=8))
@@ -119,6 +122,7 @@ def build_web_data() -> dict:
     latest_performance = performances[-1] if performances else None
 
     market = build_market_data(load_all_indexes())
+    market["us"] = build_us_analysis(load_us_market())
 
     return {
         "days": days,
@@ -458,6 +462,15 @@ class Handler(BaseHTTPRequestHandler):
                 n_index, n_index_backfill = collect_market_indexes(collector, ds)
             except Exception as exc:  # noqa: BLE001 —— 指数接口异常不阻断板块/情绪刷新
                 print(f"[index] 大盘指数采集失败（不影响刷新）: {exc}")
+            # 美股（腾讯免费接口）：隔夜数据，失败不阻塞（本地代理可能屏蔽，线上直连可用）
+            n_us = 0
+            try:
+                us_market = fetch_us_market()
+                if us_market.get("indexes"):
+                    save_us_market(us_market)
+                    n_us = len(us_market["indexes"])
+            except Exception as exc:  # noqa: BLE001 —— 美股接口异常不阻断板块/情绪刷新
+                print(f"[us] 美股采集失败（不影响刷新）: {exc}")
             # 磁盘快照裁剪：只保留最近 15 个交易日，避免无限累加
             n_pruned = prune_snapshots()
             self._send_json({
@@ -465,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
                 "n_plates": len(plates), "n_stocks": len(stocks),
                 "n_ladder": n_ladder, "n_abnormal": n_abnormal, "n_monitor": n_monitor,
                 "n_son": n_son, "n_index": n_index, "n_index_backfill": n_index_backfill,
-                "n_pruned": n_pruned,
+                "n_us": n_us, "n_pruned": n_pruned,
             })
         except Exception as exc:  # noqa: BLE001 —— 采集异常需如实返回前端
             self._send_json({"ok": False, "error": str(exc)}, 500)
