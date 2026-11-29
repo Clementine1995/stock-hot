@@ -1,6 +1,7 @@
 """腾讯财经免费行情采集器（美股指数）。
 
-数据来源：腾讯财经公开行情接口（qt.gtimg.cn 实时 / web.ifzq.gtimg.cn 历史日K），
+数据来源：腾讯财经公开行情接口（qt.gtimg.cn 实时 / web.ifzq.gtimg.cn 美股日K /
+proxy.finance.qq.com A股日K代理），
 匿名、无需 token、可实时刷新。用于「大盘分析」页签的美股走势参考——
 美股隔夜涨跌常影响 A 股次日高开/低开。
 
@@ -19,7 +20,9 @@ _US_INDEXES = [
 
 _QUOTE_URL = "https://qt.gtimg.cn/q="
 _KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get"
-_A_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+# A 股日 K 走 proxy.finance.qq.com 代理：云沙盒可达该主机（排行榜接口同主机），
+# 直接访问 web.ifzq.gtimg.cn 在沙盒中会返回空数据。
+_A_KLINE_URL = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get"
 _A_RANK_URL = "https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList"
 
 
@@ -164,10 +167,12 @@ def fetch_a_stock_rank(timeout: float = 20.0) -> list[dict]:
     return result
 
 
-def fetch_a_stock_kline(code: str, days: int = 60, timeout: float = 10.0) -> list[dict]:
+def fetch_a_stock_kline(code: str, days: int = 60, timeout: float = 10.0) -> list[dict] | None:
     """返回 A 股近 days 个交易日的收盘序列 [{date, close}]（升序，前复权）。
 
-    不足 days 条（次新/停牌/无效代码）返回实际条数，调用方据此判断次新。
+    返回 None 表示获取失败（网络异常 / 被限流 / 代码无效），调用方应保留该股、
+    仅放弃其区间涨幅补算；返回列表表示成功，不足 days 条（次新 / 停牌）返回实际条数，
+    调用方据此判断次新并剔除。
     """
     from datetime import datetime, timedelta
 
@@ -176,7 +181,9 @@ def fetch_a_stock_kline(code: str, days: int = 60, timeout: float = 10.0) -> lis
     beg = (datetime.now() - timedelta(days=days * 2 + 10)).strftime("%Y-%m-%d")
     url = _A_KLINE_URL + "?param=" + symbol + ",day," + beg + "," + end + "," + str(days + 10) + ",qfq"
     payload = json.loads(_http_get(url, timeout).decode("utf-8"))
-    data = (payload.get("data") or {}).get(symbol) or {}
+    data = (payload.get("data") or {}).get(symbol)
+    if not data:
+        return None
     klines = data.get("day") or data.get("qfqday") or []
     result = []
     for row in klines:
@@ -186,7 +193,9 @@ def fetch_a_stock_kline(code: str, days: int = 60, timeout: float = 10.0) -> lis
         if close is None:
             continue
         result.append({"date": row[0], "close": close})
-    return result[-days:]
+    # 无任何可用收盘数据（被限流/停牌/代码无效）视为失败，返回 None 保留该股；
+    # 有数据但不足 days 条（次新）返回短列表，调用方据此剔除。
+    return result[-days:] if result else None
 
 
 def fetch_us_market(timeout: float = 15.0) -> dict:

@@ -30,6 +30,7 @@ from src.indicators.range_rank import (
     MIN_LIST_DAYS,
     build_periods,
     chg30_from_kline,
+    classify_kline,
     filter_rank,
     pick_candidates,
 )
@@ -201,11 +202,13 @@ def collect_range_rank(timeout: float = 30.0) -> dict:
         try:
             return code, fetch_a_stock_kline(code, days=MIN_LIST_DAYS, timeout=10.0)
         except Exception:  # noqa: BLE001 —— 单只股票 K 线失败不阻断整体
-            return code, []
+            return code, None  # None 表示获取失败，区别于「次新」的短列表
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(_fetch, candidates))
     for code, closes in results:
+        if closes is None:
+            continue  # 获取失败：不判次新、不补 30 日，保留在 5/10/20 榜单
         kline_cache[code] = closes
         if closes and latest_date is None:
             latest_date = closes[-1]["date"]
@@ -214,8 +217,8 @@ def collect_range_rank(timeout: float = 30.0) -> dict:
             if chg30 is not None:
                 chg30_map[code] = chg30
 
-    # 剔除次新（历史 K 线不足 MIN_LIST_DAYS 条）；候选池外的股票默认保留（不进前 30 榜单）
-    new_codes = {code for code, closes in kline_cache.items() if len(closes) < MIN_LIST_DAYS}
+    # 仅剔除「确认次新」（有数据但不足 MIN_LIST_DAYS 条）；获取失败的股票保留
+    new_codes = classify_kline(kline_cache, MIN_LIST_DAYS)
     kept = [r for r in rank if r["code"] not in new_codes]
     periods = build_periods(kept, chg30_map)
     return {"date": latest_date, "periods": periods}

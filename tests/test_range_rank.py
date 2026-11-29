@@ -5,6 +5,7 @@ import unittest
 from src.indicators.range_rank import (
     build_periods,
     chg30_from_kline,
+    classify_kline,
     filter_rank,
     is_eligible_rank_stock,
     pick_candidates,
@@ -88,6 +89,29 @@ class Chg30FromKlineTest(unittest.TestCase):
     def test_insufficient_returns_none(self):
         closes = [{"date": f"d{i}", "close": float(i)} for i in range(1, 30)]
         self.assertIsNone(chg30_from_kline(closes, days=30))
+
+
+class ClassifyKlineTest(unittest.TestCase):
+    def _closes(self, n):
+        return [{"date": f"d{i}", "close": float(i)} for i in range(n)]
+
+    def test_failed_fetch_is_not_new(self):
+        # None（获取失败）不应被当作次新剔除，避免误删前 90 名导致榜单错位
+        kline_map = {"a": None, "b": self._closes(60)}
+        self.assertEqual(classify_kline(kline_map, min_days=60), set())
+
+    def test_short_list_is_new(self):
+        # 有数据但不足 60 条 = 确认次新，应剔除
+        kline_map = {"a": self._closes(10), "b": self._closes(60)}
+        self.assertEqual(classify_kline(kline_map, min_days=60), {"a"})
+
+    def test_mixed(self):
+        kline_map = {
+            "new": self._closes(5),      # 次新 → 剔除
+            "ok": self._closes(61),      # 正常 → 保留
+            "failed": None,              # 获取失败 → 保留
+        }
+        self.assertEqual(classify_kline(kline_map, min_days=60), {"new"})
 
 
 if __name__ == "__main__":

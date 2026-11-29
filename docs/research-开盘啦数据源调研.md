@@ -102,7 +102,7 @@
   - 历史日K：`https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=usDJI,day,,,N,qfq`（UTF-8 JSON），`data.<code>.day` 每项 `[日期,开,收,高,低,量,...]`。
   - 代码：usDJI 道琼斯 / usIXIC 纳斯达克 / usINX 标普500。
 - 用途：美股隔夜涨跌参考——判断美股连续涨跌天数（道指）与三大指数平均涨跌幅，给出对 A 股的启示（大涨→或带动高开、连续大跌→防跟跌）。
-- **网络注意**：本地开发环境代理（`127.0.0.1:6321` 等）对 `*.eastmoney.com` 屏蔽（HTTP 000 立即拒绝），但腾讯 `qt.gtimg.cn` / `web.ifzq.gtimg.cn` 可通；线上云沙盒直连外网，两者均可用。东财接口（push2.eastmoney.com）也实测可用，但因本地代理屏蔽弃用，改腾讯。
+- **网络注意**：本地开发环境代理（`127.0.0.1:6321` 等）对 `*.eastmoney.com` 屏蔽（HTTP 000 立即拒绝），但腾讯 `qt.gtimg.cn` / `web.ifzq.gtimg.cn` 可通。**线上云沙盒例外**：`web.ifzq.gtimg.cn` 的 `usfqkline/get`（美股）可用，但 `fqkline/get`（A 股日 K）在沙盒中返回空数据（`data.<code>.day=[]`），导致区间涨幅 30 日补算与次新判断全失效——A 股日 K 改走 `proxy.finance.qq.com/ifzqgtimg/.../fqkline/get`（同排行榜主机，沙盒可达）解决。东财接口（push2.eastmoney.com）也实测可用，但因本地代理屏蔽弃用，改腾讯。
 - 实测样例（2026-11-26 盘前，美股 11-25 收盘）：道琼斯 50182.95 (+0.33%) / 纳斯达克 23585.80 (-0.62%) / 标普500 7182.78 (-0.25%)；道指近 3 日连续上涨。
 
 ### ⑫ 严重异动（偏离值预警）`GetPianLiZhi_Index`（iOS 域，`c=StockBidYiDong`）— 2026-11-26 修正
@@ -122,7 +122,8 @@
   - 参数：`board_code=aStock`（沪深 A 股全集，**已排除北交所**）· `sort_type=price`（仅 price 可用，区间涨幅排序的 sort_type 报错）· `direct=down` · `offset`（翻页）· `count`（≤100）。
   - 返回 `data.total`（实测 4605 只）+ `data.rank_list`，每条字段：`code`（sh/sz 前缀）· `name` · `zdf`（当日）· `zdf_d5`（5日）· `zdf_d10`（10日）· `zdf_d20`（20日）· `zdf_d60`（60日）· `zdf_w52`（52周）· `zdf_y`（年初至今）· `zxj`（最新价）等。**无 30 日字段**。
   - **口径验证**：腾讯 `zdf_d5` 是「近 5 个**交易日**」口径（茅台实测 5 交易日涨幅 0.60% 精确匹配 zdf_d5=0.60；5 自然日口径 -1.13% 不匹配）。
-- **30 日补算**：候选池（5/10/20/60 日各前 90 名并集，约 250 只）用历史日 K `web.ifzq.gtimg.cn/.../fqkline/get` 并发查，30 日涨幅 = 最新收盘 vs 30 个交易日前收盘（`chg30_from_kline`）。
+- **30 日补算**：候选池（5/10/20/60 日各前 90 名并集，约 250 只）用历史日 K `proxy.finance.qq.com/ifzqgtimg/.../fqkline/get` 并发查，30 日涨幅 = 最新收盘 vs 30 个交易日前收盘（`chg30_from_kline`）。
+- **K 线失败 vs 次新的区分（关键坑）**：`fetch_a_stock_kline` 返回 `None` 表示获取失败/被限流（**保留**该股，仅放弃 30 日补算）；返回短列表（<60 条）才是次新（**剔除**）。此前把两者都当成次新剔除，导致线上沙盒 K 线全失败时前 90 名候选被误删、5/10/20 榜单整体错位（榜首变成真实第 91 名）、30 日为空。
 - **过滤**：ST/*ST（`name` 含 "ST"）+ 北交所（code 非 sh/sz，board_code 已排除、双保险）+ 次新（历史 K 线不足 60 个交易日）。
 - 实现：`src/collectors/tencent.py`（`fetch_a_stock_rank` / `fetch_a_stock_kline`）+ `src/indicators/range_rank.py`（纯函数）+ `server.py`（`collect_range_rank`，并发 8 线程，实测约 14 秒）。
 - 实测样例（2026-11-26）：近5日榜首 克来机电 +61.10%；近30日榜首 凡拓数创 +147.85%（与之前通达信口径一致，印证数据可靠）。

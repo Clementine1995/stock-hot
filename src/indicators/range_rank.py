@@ -95,3 +95,18 @@ def chg30_from_kline(closes: list[dict], days: int = 30):
     if not prev or not cur:
         return None
     return round((cur - prev) / prev * 100, 2)
+
+
+def classify_kline(kline_map: dict[str, list | None], min_days: int = 60) -> set[str]:
+    """按 K 线结果区分「确认次新」与「获取失败」。
+
+    kline_map: {code: closes}，closes 为 None 表示获取失败（网络异常/被限流），
+    为 list 表示成功（次新/停牌会短于 min_days）。
+    返回确认次新的 code 集合（有数据但不足 min_days 条，应从榜单剔除）；
+    获取失败（None）的股票不在集合内 —— 应保留在 5/10/20 榜单，仅放弃 30 日补算。
+    """
+    return {
+        code
+        for code, closes in kline_map.items()
+        if closes is not None and len(closes) < min_days
+    }
