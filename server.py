@@ -14,6 +14,7 @@
 import json
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -199,12 +200,19 @@ def collect_range_rank(timeout: float = 30.0) -> dict:
     latest_date = None
 
     def _fetch(code):
-        try:
-            return code, fetch_a_stock_kline(code, days=MIN_LIST_DAYS, timeout=10.0)
-        except Exception:  # noqa: BLE001 —— 单只股票 K 线失败不阻断整体
-            return code, None  # None 表示获取失败，区别于「次新」的短列表
+        # 失败重试 1 次：K 线接口并发时偶发限流，重试可显著降低 30 日补算缺失
+        for attempt in range(2):
+            try:
+                closes = fetch_a_stock_kline(code, days=MIN_LIST_DAYS, timeout=10.0)
+                if closes is not None:
+                    return code, closes
+            except Exception:  # noqa: BLE001 —— 单只股票 K 线失败不阻断整体
+                pass
+            if attempt == 0:
+                time.sleep(0.4)
+        return code, None  # None 表示获取失败，区别于「次新」的短列表
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         results = list(pool.map(_fetch, candidates))
     for code, closes in results:
         if closes is None:

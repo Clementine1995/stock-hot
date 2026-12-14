@@ -93,7 +93,7 @@ stock-hot/
 - **涨停表现**：涨停/跌停家数用开盘啦 `MarketStockZDNum`（当日，SJZT/SJDT）与 `HisZhangFuDetail`（历史回查）；封板率用同花顺 `limit-up-pool` + `limit-break-pool`（封板率 = 涨停/(涨停+炸板)，需 API Key，失败降级为空）。
 - **大盘指数**：`RefreshStockList`（当日域 `apphwhq.longhuvip.com`）拿最新交易日四大指数实时行情；`GetZsReal`（历史域 `apphis.longhuvip.com`，`Day` 回查）拿历史每日点位/涨跌幅/成交额。两市成交额 = 上证 + 深证成交额；上证状态（上升/下降/震荡）与压力/支撑位由近 20 日收盘价序列 + MA5/MA20 自算。仅收盘价，无当日最高/最低。
 - **美股指数**：腾讯财经免费接口（`qt.gtimg.cn` 实时 / `web.ifzq.gtimg.cn` 历史日K），匿名、无需 Key、可实时刷新。三大指数（道琼斯/纳斯达克/标普500）+ 近 N 日收盘序列，用于判断美股连续涨跌与对 A 股高开/跟跌的启示。单文件快照 `data/us-market.json`（覆盖式，不按交易日累积）。
-- **区间涨幅排行榜**：腾讯 `proxy.finance.qq.com` 的 `getBoardRankList`（board_code=aStock）翻页拿全市场沪深 A 股，含 `zdf_d5/d10/d20/d60` 区间涨跌幅字段；30 日无字段，由历史日 K（`web.ifzq.gtimg.cn` 的 `fqkline`）对候选池并发补算。剔除 ST/北交所（board_code 已排除北交所）/次新（历史 K 线不足 60 个交易日）。单文件快照 `data/range-rank.json`（覆盖式）。腾讯的 `zdf_d5` 为「近 5 个交易日」口径，30 日沿用同口径。
+- **区间涨幅排行榜**：腾讯 `proxy.finance.qq.com` 的 `getBoardRankList`（board_code=aStock）翻页拿全市场沪深 A 股，含 `zdf_d5/d10/d20/d60` 区间涨跌幅字段；30 日无字段，由历史日 K（多主机容错：`proxy.finance.qq.com` / `web.ifzq.gtimg.cn` / `ifzq.gtimg.cn`）对候选池并发补算。剔除 ST/北交所（board_code 已排除北交所）/新股次新（上市不足 250 个交易日，约 1 年，深交所次新股指数口径）。单文件快照 `data/range-rank.json`（覆盖式）。腾讯的 `zdf_d5` 为「近 5 个交易日」口径，30 日沿用同口径。
 - 完整字段映射见 `docs/research-开盘啦数据源调研.md`。
 
 ## 架构与扩展

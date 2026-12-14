@@ -20,9 +20,14 @@ _US_INDEXES = [
 
 _QUOTE_URL = "https://qt.gtimg.cn/q="
 _KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get"
-# A 股日 K 走 proxy.finance.qq.com 代理：云沙盒可达该主机（排行榜接口同主机），
-# 直接访问 web.ifzq.gtimg.cn 在沙盒中会返回空数据。
-_A_KLINE_URL = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get"
+# A 股日 K 多主机容错：不同环境各主机可用性不同——
+# 线上云沙盒访问 web.ifzq.gtimg.cn 会返回空数据、proxy.finance.qq.com 可达但会间歇性 501；
+# 本地环境则相反。依次尝试，避免「30 日补算有时候没有」。
+_A_KLINE_BASES = [
+    "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get",
+    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+    "https://ifzq.gtimg.cn/appstock/app/fqkline/get",
+]
 _A_RANK_URL = "https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList"
 
 
@@ -105,6 +110,7 @@ def fetch_a_stock_change_pct(code: str, date: str, timeout: float = 10.0):
     code 为 6 位数字股票代码；date 为 YYYY-MM-DD。
     返回涨跌幅百分比数值（如 9.99 表示 +9.99%），查不到返回 None。
     用于补开盘啦「严重异动」接口 flag=1 记录缺失的当日涨幅。
+    多主机依次尝试，任一主机可用即返回。
     """
     from datetime import datetime, timedelta
 
@@ -112,24 +118,29 @@ def fetch_a_stock_change_pct(code: str, date: str, timeout: float = 10.0):
         return None
     symbol = _code_symbol(code)
     beg = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=20)).strftime("%Y-%m-%d")
-    url = _A_KLINE_URL + "?param=" + symbol + ",day," + beg + "," + date + ",30,qfq"
-    payload = json.loads(_http_get(url, timeout).decode("utf-8"))
-    data = (payload.get("data") or {}).get(symbol) or {}
-    klines = data.get("day") or data.get("qfqday") or []
-    # 腾讯日 K 每行 [日期, 开, 收, 高, 低, 量]，取「日期 → 收盘价」升序序列
-    closes = [(row[0], _to_float(row[2])) for row in klines if len(row) >= 3]
-    target_idx = None
-    for i, (d, _c) in enumerate(closes):
-        if d == date:
-            target_idx = i
-            break
-    if target_idx is None or target_idx == 0:
-        return None
-    prev_close = closes[target_idx - 1][1]
-    cur_close = closes[target_idx][1]
-    if prev_close is None or cur_close is None or prev_close == 0:
-        return None
-    return round((cur_close - prev_close) / prev_close * 100, 2)
+    param = symbol + ",day," + beg + "," + date + ",30,qfq"
+    for base in _A_KLINE_BASES:
+        try:
+            payload = json.loads(_http_get(base + "?param=" + param, timeout).decode("utf-8"))
+        except Exception:  # noqa: BLE001 —— 单主机失败换下一个
+            continue
+        data = (payload.get("data") or {}).get(symbol) or {}
+        klines = data.get("day") or data.get("qfqday") or []
+        # 腾讯日 K 每行 [日期, 开, 收, 高, 低, 量]，取「日期 → 收盘价」升序序列
+        closes = [(row[0], _to_float(row[2])) for row in klines if len(row) >= 3]
+        target_idx = None
+        for i, (d, _c) in enumerate(closes):
+            if d == date:
+                target_idx = i
+                break
+        if target_idx is None or target_idx == 0:
+            continue  # 该主机无目标日数据，试下一个
+        prev_close = closes[target_idx - 1][1]
+        cur_close = closes[target_idx][1]
+        if prev_close is None or cur_close is None or prev_close == 0:
+            continue
+        return round((cur_close - prev_close) / prev_close * 100, 2)
+    return None
 
 
 def fetch_a_stock_rank(timeout: float = 20.0) -> list[dict]:
@@ -170,32 +181,40 @@ def fetch_a_stock_rank(timeout: float = 20.0) -> list[dict]:
 def fetch_a_stock_kline(code: str, days: int = 60, timeout: float = 10.0) -> list[dict] | None:
     """返回 A 股近 days 个交易日的收盘序列 [{date, close}]（升序，前复权）。
 
-    返回 None 表示获取失败（网络异常 / 被限流 / 代码无效），调用方应保留该股、
+    返回 None 表示获取失败（所有主机均不可用 / 被限流 / 代码无效），调用方应保留该股、
     仅放弃其区间涨幅补算；返回列表表示成功，不足 days 条（次新 / 停牌）返回实际条数，
     调用方据此判断次新并剔除。
+    多主机依次尝试，任一主机可用即返回。
     """
     from datetime import datetime, timedelta
 
     symbol = _code_symbol(code)
     end = datetime.now().strftime("%Y-%m-%d")
     beg = (datetime.now() - timedelta(days=days * 2 + 10)).strftime("%Y-%m-%d")
-    url = _A_KLINE_URL + "?param=" + symbol + ",day," + beg + "," + end + "," + str(days + 10) + ",qfq"
-    payload = json.loads(_http_get(url, timeout).decode("utf-8"))
-    data = (payload.get("data") or {}).get(symbol)
-    if not data:
-        return None
-    klines = data.get("day") or data.get("qfqday") or []
-    result = []
-    for row in klines:
-        if len(row) < 3:
+    param = symbol + ",day," + beg + "," + end + "," + str(days + 10) + ",qfq"
+    for base in _A_KLINE_BASES:
+        try:
+            payload = json.loads(_http_get(base + "?param=" + param, timeout).decode("utf-8"))
+        except Exception:  # noqa: BLE001 —— 单主机网络/HTTP 失败换下一个
             continue
-        close = _to_float(row[2])
-        if close is None:
-            continue
-        result.append({"date": row[0], "close": close})
-    # 无任何可用收盘数据（被限流/停牌/代码无效）视为失败，返回 None 保留该股；
-    # 有数据但不足 days 条（次新）返回短列表，调用方据此剔除。
-    return result[-days:] if result else None
+        data = (payload.get("data") or {}).get(symbol)
+        if not data:
+            continue  # 该主机返回空数据（被限流），换下一个
+        klines = data.get("day") or data.get("qfqday") or []
+        result = []
+        for row in klines:
+            if len(row) < 3:
+                continue
+            close = _to_float(row[2])
+            if close is None:
+                continue
+            result.append({"date": row[0], "close": close})
+        if result:
+            # 有数据即返回；不足 days 条（次新）返回短列表，调用方据此剔除。
+            return result[-days:]
+        # result 为空（停牌/无效/数据缺失），换下一个主机
+    # 所有主机都拿不到数据 → None（保留该股，放弃 30 日补算）
+    return None
 
 
 def fetch_us_market(timeout: float = 15.0) -> dict:
