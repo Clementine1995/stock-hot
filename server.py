@@ -200,7 +200,9 @@ def collect_range_rank(timeout: float = 30.0) -> dict:
     latest_date = None
 
     def _fetch(code):
-        # 失败重试 1 次：K 线接口并发时偶发限流，重试可显著降低 30 日补算缺失
+        # 限速 + 失败重试：腾讯 A 股 K 线接口会被 WAF 间歇拦截（501），
+        # 并发过快会触发；降并发、加间隔、失败重试可显著降低「30 日补算缺失」。
+        time.sleep(0.2)
         for attempt in range(2):
             try:
                 closes = fetch_a_stock_kline(code, days=MIN_LIST_DAYS, timeout=10.0)
@@ -209,10 +211,10 @@ def collect_range_rank(timeout: float = 30.0) -> dict:
             except Exception:  # noqa: BLE001 —— 单只股票 K 线失败不阻断整体
                 pass
             if attempt == 0:
-                time.sleep(0.4)
+                time.sleep(0.5)
         return code, None  # None 表示获取失败，区别于「次新」的短列表
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(_fetch, candidates))
     for code, closes in results:
         if closes is None:

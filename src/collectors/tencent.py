@@ -20,13 +20,14 @@ _US_INDEXES = [
 
 _QUOTE_URL = "https://qt.gtimg.cn/q="
 _KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get"
-# A 股日 K 多主机容错：不同环境各主机可用性不同——
-# 线上云沙盒访问 web.ifzq.gtimg.cn 会返回空数据、proxy.finance.qq.com 可达但会间歇性 501；
-# 本地环境则相反。依次尝试，避免「30 日补算有时候没有」。
-_A_KLINE_BASES = [
-    "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get",
-    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
-    "https://ifzq.gtimg.cn/appstock/app/fqkline/get",
+# A 股日 K 多主机容错：每个元素为 (url 前缀, 是否在 param 末尾追加 qfq 前复权标记)。
+# fqkline/get 为前复权，但会被腾讯 WAF 间歇拦截（返回 501）；
+# kline/kline 为不复权兜底（未被拦截），参数格式与 fqkline 相同、仅无 qfq 后缀。
+_A_KLINE_ENDPOINTS = [
+    ("https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get", True),
+    ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get", True),
+    ("https://ifzq.gtimg.cn/appstock/app/fqkline/get", True),
+    ("https://web.ifzq.gtimg.cn/appstock/app/kline/kline", False),
 ]
 _A_RANK_URL = "https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList"
 
@@ -118,10 +119,11 @@ def fetch_a_stock_change_pct(code: str, date: str, timeout: float = 10.0):
         return None
     symbol = _code_symbol(code)
     beg = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=20)).strftime("%Y-%m-%d")
-    param = symbol + ",day," + beg + "," + date + ",30,qfq"
-    for base in _A_KLINE_BASES:
+    param = symbol + ",day," + beg + "," + date + ",30"
+    for base, with_qfq in _A_KLINE_ENDPOINTS:
+        url = base + "?param=" + param + (",qfq" if with_qfq else "")
         try:
-            payload = json.loads(_http_get(base + "?param=" + param, timeout).decode("utf-8"))
+            payload = json.loads(_http_get(url, timeout).decode("utf-8"))
         except Exception:  # noqa: BLE001 —— 单主机失败换下一个
             continue
         data = (payload.get("data") or {}).get(symbol) or {}
@@ -191,10 +193,11 @@ def fetch_a_stock_kline(code: str, days: int = 60, timeout: float = 10.0) -> lis
     symbol = _code_symbol(code)
     end = datetime.now().strftime("%Y-%m-%d")
     beg = (datetime.now() - timedelta(days=days * 2 + 10)).strftime("%Y-%m-%d")
-    param = symbol + ",day," + beg + "," + end + "," + str(days + 10) + ",qfq"
-    for base in _A_KLINE_BASES:
+    param = symbol + ",day," + beg + "," + end + "," + str(days + 10)
+    for base, with_qfq in _A_KLINE_ENDPOINTS:
+        url = base + "?param=" + param + (",qfq" if with_qfq else "")
         try:
-            payload = json.loads(_http_get(base + "?param=" + param, timeout).decode("utf-8"))
+            payload = json.loads(_http_get(url, timeout).decode("utf-8"))
         except Exception:  # noqa: BLE001 —— 单主机网络/HTTP 失败换下一个
             continue
         data = (payload.get("data") or {}).get(symbol)

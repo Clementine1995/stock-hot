@@ -102,7 +102,7 @@
   - 历史日K：`https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=usDJI,day,,,N,qfq`（UTF-8 JSON），`data.<code>.day` 每项 `[日期,开,收,高,低,量,...]`。
   - 代码：usDJI 道琼斯 / usIXIC 纳斯达克 / usINX 标普500。
 - 用途：美股隔夜涨跌参考——判断美股连续涨跌天数（道指）与三大指数平均涨跌幅，给出对 A 股的启示（大涨→或带动高开、连续大跌→防跟跌）。
-- **网络注意（多主机容错）**：本地开发环境代理（`127.0.0.1:6321` 等）对 `*.eastmoney.com` 屏蔽（HTTP 000 立即拒绝），但腾讯 `qt.gtimg.cn` / `web.ifzq.gtimg.cn` 可通。A 股日 K 各主机在不同环境可用性不同：`web.ifzq.gtimg.cn` 在线上云沙盒返回空数据（`data.<code>.day=[]`）、`proxy.finance.qq.com/ifzqgtimg/` 可达但会间歇性 501。故 `fetch_a_stock_kline` / `fetch_a_stock_change_pct` 采用**多主机依次尝试**（proxy.finance.qq.com → web.ifzq.gtimg.cn → ifzq.gtimg.cn），任一可用即返回，避免「30 日补算有时候没有」。东财接口（push2.eastmoney.com）也实测可用，但因本地代理屏蔽弃用，改腾讯。
+- **网络注意（K 线多主机容错 + WAF 拦截）**：本地开发环境代理（`127.0.0.1:6321` 等）对 `*.eastmoney.com` 屏蔽（HTTP 000 立即拒绝），但腾讯 `qt.gtimg.cn` / 排行榜接口可通。**腾讯 A 股日 K 的 `fqkline/get` 会被 WAF 间歇拦截（返回 501 拦截页，`waf.tencent.com`）**，且各环境表现不同（`web.ifzq.gtimg.cn` 在云沙盒还返回空数据）。故 `fetch_a_stock_kline` / `fetch_a_stock_change_pct` 依次尝试多端点：`fqkline/get`（前复权，3 主机）→ `kline/kline`（**不复权兜底，参数无 qfq 后缀、返回 key 为 day**，未被 WAF 拦截）。并发降到 3 + 请求间隔 0.2s + 失败重试，避免触发 WAF 频率限制。东财接口（push2.eastmoney.com）也实测可用，但因本地代理屏蔽弃用，改腾讯。
 - 实测样例（2026-11-26 盘前，美股 11-25 收盘）：道琼斯 50182.95 (+0.33%) / 纳斯达克 23585.80 (-0.62%) / 标普500 7182.78 (-0.25%)；道指近 3 日连续上涨。
 
 ### ⑫ 严重异动（偏离值预警）`GetPianLiZhi_Index`（iOS 域，`c=StockBidYiDong`）— 2026-11-26 修正
