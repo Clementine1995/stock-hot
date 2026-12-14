@@ -25,10 +25,17 @@ MIN_LIST_DAYS = 250
 
 
 def is_eligible_rank_stock(item: dict) -> bool:
-    """过滤 ST/*ST 风险警示股与北交所（board_code=aStock 已排除北交所，双保险按 code 前缀）。"""
+    """过滤 ST/*ST 风险警示股、北交所、以及 N/C 前缀的上市初期新股。
+
+    N=上市首日、C=上市第 2~5 日（交易所对上市初期股票的名称标记）。
+    用名称前缀过滤可在历史 K 线获取失败时仍兜住极新股。
+    board_code=aStock 已排除北交所，双保险按 code 前缀。
+    """
     name = item.get("name") or ""
     code = item.get("code") or ""
     if "ST" in name.upper():
+        return False
+    if name.startswith("N") or name.startswith("C"):
         return False
     if not code.startswith(("sh", "sz")):
         return False

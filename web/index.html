@@ -296,6 +296,7 @@
   .range-panel.active { display: block; }
   .range-head { display: flex; align-items: center; gap: 10px; padding: 0 10px 8px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
   .range-head .range-name, .range-head .range-pct, .range-head .range-chg { font-weight: 400; color: var(--muted); }
+  .range-fallback { font-size: 12px; color: #d97706; background: rgba(217, 119, 6, 0.08); padding: 6px 10px; margin: 8px 0; border-radius: 6px; }
   .range-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px dashed #f0ede6; font-size: 13px; }
   .range-item:last-child { border-bottom: none; }
   .range-rank { flex-shrink: 0; width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 11px; font-weight: 700; border-radius: 6px; background: #f0ede6; color: var(--muted); }
@@ -1084,6 +1085,9 @@ function renderRangeRank() {
   periods.forEach(function (p, i) {
     html += '<div class="range-panel' + (i === 0 ? ' active' : '') + '" data-range-panel="' + i + '">' +
       '<div class="range-head"><span></span><span class="range-name">股票</span><span class="range-pct">区间涨幅</span><span class="range-chg">当日</span></div>';
+    if (p.fallback) {
+      html += '<div class="range-fallback">30日数据暂缺（K线接口异常），当前以「近60日涨幅」近似排序</div>';
+    }
     p.stocks.forEach(function (s, j) {
       html += '<div class="range-item">' +
         '<span class="range-rank">' + (j + 1) + '</span>' +

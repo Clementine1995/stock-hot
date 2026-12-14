@@ -31,6 +31,11 @@ class IsEligibleTest(unittest.TestCase):
         self.assertFalse(is_eligible_rank_stock(_stock("bj430000", "某某")))
         self.assertFalse(is_eligible_rank_stock(_stock("832000", "某某")))
 
+    def test_nc_prefix_new_stock_removed(self):
+        # N=上市首日、C=上市第2~5日，即使 K 线获取失败也应剔除
+        self.assertFalse(is_eligible_rank_stock(_stock("sz301500", "N某新")))
+        self.assertFalse(is_eligible_rank_stock(_stock("sz301500", "C猎奇智能")))
+
 
 class FilterRankTest(unittest.TestCase):
     def test_filters_st_and_bse(self):

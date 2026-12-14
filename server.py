@@ -229,6 +229,16 @@ def collect_range_rank(timeout: float = 30.0) -> dict:
     new_codes = classify_kline(kline_cache, MIN_LIST_DAYS)
     kept = [r for r in rank if r["code"] not in new_codes]
     periods = build_periods(kept, chg30_map)
+    # 30 日补算失败时的降级兜底：K 线大面积不可用导致 30 日榜缺失，用 60 日涨幅近似
+    thirty = next((p for p in periods if p["days"] == 30), None)
+    if thirty and len(thirty["stocks"]) < 30:
+        fallback = [
+            {"code": r["code"], "name": r["name"], "range_pct": r["chg60"], "chg": r.get("chg")}
+            for r in kept if r.get("chg60") is not None
+        ]
+        fallback.sort(key=lambda s: s["range_pct"], reverse=True)
+        thirty["stocks"] = fallback[:30]
+        thirty["fallback"] = True
     return {"date": latest_date, "periods": periods}
 
 
