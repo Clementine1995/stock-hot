@@ -150,13 +150,17 @@ def fetch_a_stock_rank(timeout: float = 20.0) -> list[dict]:
 
     返回 [{code,name,chg,chg5,chg10,chg20,chg60,last}, ...]，code 带 sh/sz 前缀。
     其中 chg5/chg10/chg20/chg60 为腾讯口径的「近 N 个交易日」区间涨跌幅。
-    board_code=aStock 已排除北交所；ST 股由调用方按 name 过滤。
+
+    注意：必须带 _appver=11.17.0 版本参数。缺该参数时接口返回旧版数据，
+    仅含沪深主板+创业板（4606 只，无科创板）；带上后返回全量 5585 只，
+    含科创板 GP-A-KCB（sh688，约 619 只）与北交所 GP（bj9，360 只）。
+    北交所由调用方按 code 前缀过滤，科创板（sh688）正常保留。
     """
     result = []
     offset = 0
     while True:
-        url = (_A_RANK_URL + "?board_code=aStock&sort_type=price&direct=down&offset="
-               + str(offset) + "&count=100")
+        url = (_A_RANK_URL + "?_appver=11.17.0&board_code=aStock&sort_type=price&direct=down&offset="
+               + str(offset) + "&count=200")
         payload = json.loads(_http_get(url, timeout).decode("utf-8", errors="replace"))
         data = payload.get("data") or {}
         rows = data.get("rank_list") or []

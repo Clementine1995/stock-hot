@@ -29,7 +29,13 @@ class IsEligibleTest(unittest.TestCase):
 
     def test_bse_removed(self):
         self.assertFalse(is_eligible_rank_stock(_stock("bj430000", "某某")))
+        self.assertFalse(is_eligible_rank_stock(_stock("bj920045", "某某")))
         self.assertFalse(is_eligible_rank_stock(_stock("832000", "某某")))
+
+    def test_kcb_kept(self):
+        # 科创板 sh688 是正常 A 股，必须保留（此前漏加 _appver 导致整体缺失）
+        self.assertTrue(is_eligible_rank_stock(_stock("sh688489", "三未信安")))
+        self.assertTrue(is_eligible_rank_stock(_stock("sh688256", "寒武纪")))
 
     def test_nc_prefix_new_stock_removed(self):
         # N=上市首日、C=上市第2~5日，即使 K 线获取失败也应剔除

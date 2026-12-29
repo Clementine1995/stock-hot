@@ -29,7 +29,8 @@ def is_eligible_rank_stock(item: dict) -> bool:
 
     N=上市首日、C=上市第 2~5 日（交易所对上市初期股票的名称标记）。
     用名称前缀过滤可在历史 K 线获取失败时仍兜住极新股。
-    board_code=aStock 已排除北交所，双保险按 code 前缀。
+    北交所 code 为 bj9 前缀（非 sh/sz），按 code 前缀过滤排除；
+    科创板 code 为 sh688 前缀（符合 sh），正常保留。
     """
     name = item.get("name") or ""
     code = item.get("code") or ""

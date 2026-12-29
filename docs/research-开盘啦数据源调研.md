@@ -119,13 +119,14 @@
 ### ⑬ 全市场区间涨幅排行榜（腾讯 `getBoardRankList`）— 2026-11-26 补充
 - **背景**：用户要「5/10/20/30 日区间涨幅排行」。开盘啦匿名接口**无个股区间涨幅榜**（走 w44 登录态；板块成分股的 `range_chg` 字段实测=当日涨幅，无效）；同花顺无现成区间涨幅榜；东财 `clist` 有此能力但**本地代理屏蔽 `*.eastmoney.com`**（HTTP 000）。最终用腾讯。
 - 接口：`https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList`（匿名、无需 Key、本地/线上均可用）。
-  - 参数：`board_code=aStock`（沪深 A 股全集，**已排除北交所**）· `sort_type=price`（仅 price 可用，区间涨幅排序的 sort_type 报错）· `direct=down` · `offset`（翻页）· `count`（≤100）。
-  - 返回 `data.total`（实测 4605 只）+ `data.rank_list`，每条字段：`code`（sh/sz 前缀）· `name` · `zdf`（当日）· `zdf_d5`（5日）· `zdf_d10`（10日）· `zdf_d20`（20日）· `zdf_d60`（60日）· `zdf_w52`（52周）· `zdf_y`（年初至今）· `zxj`（最新价）等。**无 30 日字段**。
+  - 参数：`_appver=11.17.0`（**必带**，缺省返回旧版数据）· `board_code=aStock`（沪深 A 股全集）· `sort_type=price`（仅 price 可用，区间涨幅排序的 sort_type 报错）· `direct=down` · `offset`（翻页）· `count`（≤200）。
+  - 返回 `data.total` + `data.rank_list`，每条字段：`code`（sh/sz/bj 前缀）· `name` · `stock_type`（`GP-A` 沪深主板 / `GP-A-KCB` 科创板 / `GP-A-CYB` 创业板 / `GP` 北交所）· `zdf`（当日）· `zdf_d5`（5日）· `zdf_d10`（10日）· `zdf_d20`（20日）· `zdf_d60`（60日）· `zdf_w52`（52周）· `zdf_y`（年初至今）· `zxj`（最新价）等。**无 30 日字段**。
+  - **关键坑（2026-12-29）**：**不带 `_appver` 参数时接口返回旧版数据，只有 4605 只（沪深主板+创业板，无科创板）**；带上 `_appver=11.17.0` 后返回全量 5585 只，含科创板 `GP-A-KCB`（sh688，约 619 只）与北交所 `GP`（bj9，360 只）。北交所由调用方按 code 前缀（sh/sz）过滤，科创板（sh688）正常保留。
   - **口径验证**：腾讯 `zdf_d5` 是「近 5 个**交易日**」口径（茅台实测 5 交易日涨幅 0.60% 精确匹配 zdf_d5=0.60；5 自然日口径 -1.13% 不匹配）。
 - **30 日补算**：候选池（5/10/20/60 日各前 90 名并集，约 212 只）用历史日 K（多主机容错）并发查，30 日涨幅 = 最新收盘 vs 30 个交易日前收盘（`chg30_from_kline`）。
 - **次新阈值（250 交易日 ≈ 1 年）**：依据深交所「深证次新股指数」口径（上市 45 交易日~1 年）。上市不足 250 交易日视为新股/次新剔除。
 - **K 线失败 vs 次新的区分（关键坑）**：`fetch_a_stock_kline` 返回 `None` 表示获取失败/被限流（**保留**该股，仅放弃 30 日补算）；返回短列表（<60 条）才是次新（**剔除**）。此前把两者都当成次新剔除，导致线上沙盒 K 线全失败时前 90 名候选被误删、5/10/20 榜单整体错位（榜首变成真实第 91 名）、30 日为空。
-- **过滤**：ST/*ST（`name` 含 "ST"）+ 北交所（code 非 sh/sz，board_code 已排除、双保险）+ 次新（历史 K 线不足 60 个交易日）。
+- **过滤**：ST/*ST（`name` 含 "ST"）+ N/C 前缀新股（上市首日/第2~5日）+ 北交所（code 非 sh/sz，bj9 前缀）+ 次新（历史 K 线不足 250 个交易日 ≈ 1 年）。科创板（sh688）保留。
 - 实现：`src/collectors/tencent.py`（`fetch_a_stock_rank` / `fetch_a_stock_kline`）+ `src/indicators/range_rank.py`（纯函数）+ `server.py`（`collect_range_rank`，并发 8 线程，实测约 14 秒）。
 - 实测样例（2026-11-26）：近5日榜首 克来机电 +61.10%；近30日榜首 凡拓数创 +147.85%（与之前通达信口径一致，印证数据可靠）。
 
